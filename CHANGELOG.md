@@ -4,6 +4,9 @@
 
 - [Tomlet Changelog](#tomlet-changelog)
   - [Contents](#contents)
+  - [7.0.0](#700)
+  - [6.2.0](#620)
+  - [6.1.0](#610)
   - [6.0.0](#600)
   - [5.4.0](#540)
   - [5.3.1](#531)
@@ -44,6 +47,38 @@
   - [1.0.2](#102)
   - [1.0.1](#101)
   - [1.0.0](#100)
+
+## 7.0.0
+
+### Breaking Changes
+
+- Dropped older .NET target frameworks (`net6`, `net7`, `net8`, `net9`). Tomlet now targets `net10.0`, `net11.0`, `netstandard2.0`, and `netframework3.5`.
+  - Functionally, this shouldn't be breaking, because anyone on the dropped targets should seamlessly switch to the netstandard2.0 target.
+- Default parsing and serialization now targets **TOML 1.1.0** (`TomlSpecVersion.Toml1_1`). TOML 1.0.0 can be enabled via use of `TomlSpecVersion.Toml1_0` in `TomlParserOptions` or `TomlSerializerOptions` if you need strict TOML 1.0.0 behavior.
+- Removed `MissingIntermediateInTomlTableArraySpecException` - implicit super-tables in `[[a.b]]` table arrays are now accepted per the TOML specification ([#39](https://github.com/SamboyCoding/Tomlet/issues/39)).
+- Made some parser validation more strict to match the TOML specification (ASCII-only bare keys `A-Za-z0-9_-`, whitespace limited to space/tab, CR with no LF is rejected, strict integer/float/date-time/Unicode-escape validation, and stricter table/dotted-key redefinition checks).
+  - As a result, however, I'm happy to announce Tomlet's deserializer is now fully compliant with `toml-test`, on 1.1.0 and 1.0.0, both valid and invalid input tests.  
+
+### New Features
+
+- **Full TOML 1.1.0 support** alongside TOML 1.0.0, with version switching via `TomlSpecVersion` (`Toml1_0` / `Toml1_1`), `TomlParserOptions`, `TomlSerializerOptions.SpecVersion`, and `TomlValue.SerializeValue(TomlSpecVersion)`:
+  - `\e` (`U+001B`) and `\xHH` (`U+0000`–`U+00FF`) escape sequences in basic strings (and corresponding version-aware string escaping when serializing).
+  - Newlines, comments, and trailing commas in inline tables (not used when serializing, *for now*).
+  - Optional seconds (`HH:mm`) in local time and date-time values. Also not used in serializing.
+- Added support for serializing and deserializing `object` / `dynamic` values (including `Dictionary<string, dynamic>`), and fixed an underlying bug in `TomlSerializationMethods.Register(Type, ...)` that overwrote `typeof(object)` mappers ([#42](https://github.com/SamboyCoding/Tomlet/issues/42)).
+- Added support for serializing and deserializing `IDictionary<,>`, `IReadOnlyDictionary<,>`, and other concrete dictionary implementations as TOML tables instead of arrays ([#56](https://github.com/SamboyCoding/Tomlet/issues/56)).
+- Added `TomlSerializerOptions.MaxTableArrayEntriesCountToInline` and `TomlArray.MaxInlineEntriesCount` (default `5`) to control inline table-array serialization. Plus, Tomlet now properly propagates `TomlSerializerOptions` into enumerable element serialization, and actually honors `[TomlDoNotInlineObject]` on array members ([#45](https://github.com/SamboyCoding/Tomlet/issues/45)).
+- Added `[TomlSerializeStringAs(TomlStringKind)]` and `TomlString.PreferredKind` (`Basic`, `MultilineBasic`, `Literal`, `MultilineLiteral`), including multiline basic (`"""..."""`) string serialization. If the selected string mode cannot represent the string's content, Tomlet will fall back to one which can. ([#62](https://github.com/SamboyCoding/Tomlet/issues/62)).
+- Added support for serializing combined `[Flags]` enum values. Thanks to [@armadavalor](https://github.com/armadavalor) in [#66](https://github.com/SamboyCoding/Tomlet/pull/66).
+
+### Bug Fixes & Spec Compliance
+
+- As mentioned above, Tomlet now achieves **100% pass rate on the official `toml-test` v2.2.0 compliance suite** for both TOML 1.0 and TOML 1.1.
+- Unified TOML key parsing across key-value pairs, inline tables, `[table]` headers, and `[[table-array]]` headers (fixing dotted keys starting with quoted segments, escapes in `[table]` headers, and whitespace around dots after quoted segments).
+- Fixed serialization of dictionary keys containing periods. Thanks to [@meop](https://github.com/meop) in [#61](https://github.com/SamboyCoding/Tomlet/pull/61).
+- Fixed `\n` and `\t` being erroneously unescaped in single-quoted and escaped double-quoted keys. Thanks to [@bardrop](https://github.com/bardrop) in [#67](https://github.com/SamboyCoding/Tomlet/pull/67).
+- Fixed table headers on the last line of a file with no trailing newline throwing `TomlEndOfFileException`. Thanks to [@vtxe02023274](https://github.com/vtxe02023274) in [#68](https://github.com/SamboyCoding/Tomlet/pull/68).
+- Removed redundant primitive-key constraint for old Mono compatibility. Thanks to [@ObjectInSpace](https://github.com/ObjectInSpace) in [#63](https://github.com/SamboyCoding/Tomlet/pull/63).
 
 ## 6.2.0
 
