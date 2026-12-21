@@ -148,5 +148,28 @@ B = ""B""
 A = ""C""
 B = ""D""".ReplaceLineEndings(), str.Trim().ReplaceLineEndings());
         }
+
+        [Fact]
+        public void ImplicitSuperTableInTableArrayWorks()
+        {
+            var input = """
+                        [[albums.songs]]
+                        name = "Glory Days"
+
+                        [[albums.songs]]
+                        name = "Born in the U.S.A."
+
+                        [albums]
+                        artist = "Bruce Springsteen"
+                        """;
+            var document = GetDocument(input);
+
+            var albums = document.GetSubTable("albums");
+            Assert.Equal("Bruce Springsteen", albums.GetString("artist"));
+            var songs = albums.GetArray("songs");
+            Assert.Equal(2, songs.Count);
+            Assert.Equal("Glory Days", Assert.IsType<TomlTable>(songs[0]).GetString("name"));
+            Assert.Equal("Born in the U.S.A.", Assert.IsType<TomlTable>(songs[1]).GetString("name"));
+        }
     }
 }

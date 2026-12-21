@@ -6,37 +6,56 @@ internal static class TomlKeyUtils
 {
     internal static void GetTopLevelAndSubKeys(string key, out string ourKeyName, out string restOfKey)
     {
-        var wholeKeyIsQuoted = key.StartsWith("\"") && key.EndsWith("\"") || key.StartsWith("'") && key.EndsWith("'");
-        var firstPartOfKeyIsQuoted = !wholeKeyIsQuoted && (key.StartsWith("\"") || key.StartsWith("'"));
+        key = key.Trim();
 
-        if (!key.Contains(".") || wholeKeyIsQuoted)
+        if (key.Length > 0 && (key[0] == '"' || key[0] == '\''))
+        {
+            var quote = key[0];
+            var closingQuoteIndex = -1;
+            for (var i = 1; i < key.Length; i++)
+            {
+                if (quote == '"' && key[i] == '\\')
+                {
+                    i++;
+                    continue;
+                }
+
+                if (key[i] == quote)
+                {
+                    closingQuoteIndex = i;
+                    break;
+                }
+            }
+
+            if (closingQuoteIndex == -1 || closingQuoteIndex == key.Length - 1)
+            {
+                ourKeyName = key;
+                restOfKey = "";
+                return;
+            }
+
+            var dotIndex = key.IndexOf('.', closingQuoteIndex + 1);
+            if (dotIndex == -1)
+            {
+                ourKeyName = key;
+                restOfKey = "";
+                return;
+            }
+
+            ourKeyName = key.Substring(0, closingQuoteIndex + 1);
+            restOfKey = key.Substring(dotIndex + 1).Trim();
+            return;
+        }
+
+        var plainDotIndex = key.IndexOf('.');
+        if (plainDotIndex == -1)
         {
             ourKeyName = key;
             restOfKey = "";
             return;
         }
 
-        //Unquoted dotted key means we put this in a sub-table.
-
-        //First get the name of the key in *this* table.
-        if (!firstPartOfKeyIsQuoted)
-        {
-            var split = key.Split('.');
-            ourKeyName = split[0];
-        }
-        else
-        {
-            ourKeyName = key;
-            var keyNameWithoutOpeningQuote = ourKeyName.Substring(1);
-            if (ourKeyName.Contains("\""))
-                ourKeyName = ourKeyName.Substring(0, 2 + keyNameWithoutOpeningQuote.IndexOf("\"", StringComparison.Ordinal));
-            else
-                ourKeyName = ourKeyName.Substring(0, 2 + keyNameWithoutOpeningQuote.IndexOf("'", StringComparison.Ordinal));
-        }
-
-        //And get the remainder of the key, relative to the sub-table.
-        restOfKey = key.Substring(ourKeyName.Length + 1);
-
-        ourKeyName = ourKeyName.Trim();
+        ourKeyName = key.Substring(0, plainDotIndex).Trim();
+        restOfKey = key.Substring(plainDotIndex + 1).Trim();
     }
 }

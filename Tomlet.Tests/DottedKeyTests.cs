@@ -55,5 +55,23 @@ namespace Tomlet.Tests
             Assert.Equal("yellow", document.GetSubTable("fruit").GetString("color"));
             Assert.Equal("banana", document.GetSubTable("fruit").GetString("flavor"));
         }
+
+        [Fact]
+        public void DottedKeysStartingWithQuotedSegmentsWork()
+        {
+            var input = """
+                        "name".'last' = "Dent"
+                        ''.x = "empty.x"
+                        x."" = "x.empty"
+                        inline = { "a"."b" = 1, 'c' . "d" = 2 }
+                        """;
+            var document = GetDocument(input);
+
+            Assert.Equal("Dent", document.GetSubTable("name").GetString("last"));
+            Assert.Equal("empty.x", document.GetSubTable("").GetString("x"));
+            Assert.Equal("x.empty", document.GetSubTable("x").GetString(""));
+            Assert.Equal(1, document.GetSubTable("inline").GetSubTable("a").GetInteger("b"));
+            Assert.Equal(2, document.GetSubTable("inline").GetSubTable("c").GetInteger("d"));
+        }
     }
 }

@@ -33,10 +33,6 @@
     <data name="TomlTruncatedFileExample" xml:space="preserve">
         <value>string =</value>
     </data>
-    <data name="TomlTableArrayWithMissingIntermediateExample" xml:space="preserve">
-        <value>[[numbers.one]]
-value = 1</value>
-    </data>
     <data name="TomlMissingKeyExample" xml:space="preserve">
         <value>= "a"</value>
     </data>

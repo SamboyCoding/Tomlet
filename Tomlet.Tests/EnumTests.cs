@@ -48,6 +48,23 @@ public class EnumTests
     }
 
     [Fact]
+    public void CanSerializeAndDeserializeZeroAndDictionaryFlagsEnum()
+    {
+        var toml = TomletMain.TomlStringFrom(new {EnumValue = TestFlagsEnum.None}).Trim();
+        Assert.Equal("EnumValue = \"None\"", toml);
+        var roundTripped = TomletMain.To<Dictionary<string, TestFlagsEnum>>(toml);
+        Assert.Equal(TestFlagsEnum.None, roundTripped["EnumValue"]);
+
+        var dict = new Dictionary<TestFlagsEnum, int>
+        {
+            { TestFlagsEnum.Flag1 | TestFlagsEnum.Flag2, 3 }
+        };
+        var dictToml = TomletMain.TomlStringFrom(dict);
+        var dictOut = TomletMain.To<Dictionary<TestFlagsEnum, int>>(dictToml);
+        Assert.Equal(3, dictOut[TestFlagsEnum.Flag1 | TestFlagsEnum.Flag2]);
+    }
+
+    [Fact]
     public void CanSerializeDictWithEnumValues()
     {
         var testObj = new Dictionary<TestEnum, int> {{TestEnum.Value1, 1}, {TestEnum.Value2, 2}, {TestEnum.Value3, 3}};

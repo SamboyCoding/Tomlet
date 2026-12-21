@@ -90,4 +90,48 @@ public class DictionaryTests
         Assert.True(PrimitiveKeyTestHelper('a', 'b', 'c' /*, '\n' */));
     }
 
+    [Fact]
+    public void DictionaryKeyWithPeriodShouldSerializeAndDeserializeCorrectly()
+    {
+        var model = new ClassWithDictionary
+        {
+            GenericDictionary = new Dictionary<string, string>
+            {
+                { "VsPerMonitorDpiAwarenessEnabled.35204", "some value" },
+                { "key.with.dots", "another value" },
+                { "Key3", "value 3" },
+                { "Key4", "value 4" }
+            }
+        };
+
+        var toml = TomletMain.TomlStringFrom(model);
+        Assert.Contains("\"VsPerMonitorDpiAwarenessEnabled.35204\"", toml);
+        Assert.Contains("\"key.with.dots\"", toml);
+
+        var modelOut = TomletMain.To<ClassWithDictionary>(toml);
+        Assert.Equal("some value", modelOut.GenericDictionary["VsPerMonitorDpiAwarenessEnabled.35204"]);
+        Assert.Equal("another value", modelOut.GenericDictionary["key.with.dots"]);
+    }
+
+    [Fact]
+    public void DottedKeysAndInlineDictionaryKeysWithPeriodsBothWork()
+    {
+        var tomlInput = """
+                        [GenericDictionary]
+                        "config.setting.name" = "value1"
+                        normal_key = "value2"
+                        """;
+        var model = TomletMain.To<ClassWithDictionary>(tomlInput);
+
+        Assert.Equal(2, model.GenericDictionary.Count);
+        Assert.Equal("value1", model.GenericDictionary["config.setting.name"]);
+        Assert.Equal("value2", model.GenericDictionary["normal_key"]);
+
+        var serialized = TomletMain.TomlStringFrom(model);
+        Assert.Contains("\"config.setting.name\"", serialized);
+
+        var modelOut = TomletMain.To<ClassWithDictionary>(serialized);
+        Assert.Equal("value1", modelOut.GenericDictionary["config.setting.name"]);
+    }
+
 }

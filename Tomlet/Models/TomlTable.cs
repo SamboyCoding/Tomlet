@@ -163,12 +163,38 @@ public class TomlTable : TomlValue, IEnumerable<KeyValuePair<string, TomlValue>>
         return true;
     }
 
-    internal void ParserPutValue(string key, TomlValue value, int lineNumber)
+    internal void ParserPutValue(IList<string> keyParts, TomlValue value, int lineNumber)
     {
-        if (Locked)
-            throw new TomlTableLockedException(lineNumber, key);
+        var current = this;
+        for (var i = 0; i < keyParts.Count - 1; i++)
+        {
+            var part = keyParts[i];
+            if (current.Locked)
+                throw new TomlTableLockedException(lineNumber, string.Join(".", keyParts.ToArray()));
 
-        InternalPutValue(key, value, lineNumber, true);
+            if (current.Entries.TryGetValue(part, out var existing))
+            {
+                if (existing is not TomlTable existingTable)
+                    throw new TomlDottedKeyParserException(lineNumber, part);
+
+                current = existingTable;
+            }
+            else
+            {
+                var subTable = new TomlTable();
+                current.Entries[part] = subTable;
+                current = subTable;
+            }
+        }
+
+        var lastKey = keyParts[keyParts.Count - 1];
+        if (current.Locked)
+            throw new TomlTableLockedException(lineNumber, lastKey);
+
+        if (current.Entries.ContainsKey(lastKey))
+            throw new TomlKeyRedefinitionException(lineNumber, lastKey);
+
+        current.Entries[lastKey] = value;
     }
 
     public void PutValue(string key, TomlValue value, bool quote = false)
@@ -181,7 +207,7 @@ public class TomlTable : TomlValue, IEnumerable<KeyValuePair<string, TomlValue>>
 
         if (quote)
             key = TomlUtils.AddCorrectQuotes(key);
-        InternalPutValue(key, value, null, false);
+        InternalPutValue(key, value);
     }
 
 #if MODERN_DOTNET
@@ -205,7 +231,7 @@ public class TomlTable : TomlValue, IEnumerable<KeyValuePair<string, TomlValue>>
         return !wholeKeyIsQuoted ? key : key.Substring(1, key.Length - 2);
     }
 
-    private void InternalPutValue(string key, TomlValue value, int? lineNumber, bool callParserForm)
+    private void InternalPutValue(string key, TomlValue value)
     {
         key = key.Trim();
         TomlKeyUtils.GetTopLevelAndSubKeys(key, out var ourKeyName, out var restOfKey);
@@ -214,45 +240,20 @@ public class TomlTable : TomlValue, IEnumerable<KeyValuePair<string, TomlValue>>
         {
             if (!Entries.TryGetValue(DeQuoteKey(ourKeyName), out var existingValue))
             {
-                //We don't have a sub-table with this name defined. That's fine, make one.
                 var subtable = new TomlTable();
-                if (callParserForm)
-                    ParserPutValue(ourKeyName, subtable, lineNumber!.Value);
-                else
-                    PutValue(ourKeyName, subtable);
-
-                //And tell it to handle the rest of the key.
-                if (callParserForm)
-                    subtable.ParserPutValue(restOfKey, value, lineNumber!.Value);
-                else
-                    subtable.PutValue(restOfKey, value);
+                PutValue(ourKeyName, subtable);
+                subtable.PutValue(restOfKey, value);
                 return;
             }
 
-            //We have a key by this name already. Is it a table?
             if (existingValue is not TomlTable existingTable)
-            {
-                //No - throw an exception
-                if (lineNumber.HasValue)
-                    throw new TomlDottedKeyParserException(lineNumber.Value, ourKeyName);
-
                 throw new TomlDottedKeyException(ourKeyName);
-            }
 
-            //Yes, get the sub-table to handle the rest of the key
-            if (callParserForm)
-                existingTable.ParserPutValue(restOfKey, value, lineNumber!.Value);
-            else
-                existingTable.PutValue(restOfKey, value);
+            existingTable.PutValue(restOfKey, value);
             return;
         }
 
-        //Non-dotted keys land here.
         key = DeQuoteKey(key);
-
-        if (Entries.ContainsKey(key) && lineNumber.HasValue)
-            throw new TomlKeyRedefinitionException(lineNumber.Value, key);
-
         Entries[key] = value;
     }
 

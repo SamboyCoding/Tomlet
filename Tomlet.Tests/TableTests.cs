@@ -123,5 +123,24 @@ namespace Tomlet.Tests
         {
             Assert.Throws<TomlMissingNewlineException>(() => GetDocument("[table] key = 1"));
         }
+
+        [Fact]
+        public void TableHeadersSupportEscapesAndSpacedQuotedSegments()
+        {
+            var input = """
+                        ["backsp\b\b"]
+                        ["\"quoted\""]
+                        quote = true
+                        ["a.b"."\u00c0"]
+                        [ j . "ʞ" . 'l' ]
+                        val = 42
+                        """;
+            var document = GetDocument(input);
+
+            Assert.Empty(document.GetSubTable("backsp\b\b").Entries);
+            Assert.True(document.GetSubTable("\"quoted\"").GetBoolean("quote"));
+            Assert.Empty(document.GetSubTable("a.b").GetSubTable("\u00c0").Entries);
+            Assert.Equal(42, document.GetSubTable("j").GetSubTable("ʞ").GetSubTable("l").GetInteger("val"));
+        }
     }
 }

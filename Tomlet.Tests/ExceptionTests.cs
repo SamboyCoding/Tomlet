@@ -63,10 +63,6 @@ public class ExceptionTests
         AssertThrows<TomlEndOfFileException>(() => GetDocument(DeliberatelyIncorrectTestResources.TomlTruncatedFileExample));
 
     [Fact]
-    public void UndefinedTableArraysThrow() => 
-        AssertThrows<MissingIntermediateInTomlTableArraySpecException>(() => GetDocument(DeliberatelyIncorrectTestResources.TomlTableArrayWithMissingIntermediateExample));
-    
-    [Fact]
     public void MissingKeysThrow() =>
         AssertThrows<NoTomlKeyException>(() => GetDocument(DeliberatelyIncorrectTestResources.TomlMissingKeyExample));
     

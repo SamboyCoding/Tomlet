@@ -21,8 +21,7 @@ internal static class TomlCompositeSerializer
         //If any bit has no declared name, ToString falls back to a number, which we still reject.
         if (type.IsDefined(typeof(FlagsAttribute), false))
         {
-            var combined = value.ToString();
-            if (!char.IsDigit(combined[0]) && combined[0] != '-')
+            if (value.ToString() is { Length: > 0 } combined && !char.IsDigit(combined[0]) && combined[0] != '-')
                 return combined;
         }
 

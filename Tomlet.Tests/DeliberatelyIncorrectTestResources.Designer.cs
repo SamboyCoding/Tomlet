@@ -75,12 +75,6 @@ namespace Tomlet.Tests {
             }
         }
         
-        internal static string TomlTableArrayWithMissingIntermediateExample {
-            get {
-                return ResourceManager.GetString("TomlTableArrayWithMissingIntermediateExample", resourceCulture);
-            }
-        }
-        
         internal static string TomlMissingKeyExample {
             get {
                 return ResourceManager.GetString("TomlMissingKeyExample", resourceCulture);
