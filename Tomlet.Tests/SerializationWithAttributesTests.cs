@@ -1,4 +1,3 @@
-using Newtonsoft.Json.Serialization;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
@@ -9,8 +8,6 @@ using Tomlet.Attributes;
 using Tomlet.Models;
 using Tomlet.Tests.TestModelClasses;
 using Xunit;
-using Xunit.Abstractions;
-using Xunit.Sdk;
 
 namespace Tomlet.Tests;
 

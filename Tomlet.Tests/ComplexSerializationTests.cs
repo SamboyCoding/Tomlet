@@ -2,7 +2,6 @@
 using Tomlet.Tests.TestDataGenerators;
 using Tomlet.Tests.TestModelClasses;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace Tomlet.Tests
 {

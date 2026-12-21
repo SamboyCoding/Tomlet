@@ -160,7 +160,7 @@ internal static class GenericExtensions
     /// Shim to properly support Contains(char) on net3.5. We prefer using the char version because it's hardware-accelerated on modern .NET.
     /// </summary>
     [MethodImpl((MethodImplOptions)0x0100)] // AggressiveInlining in constant form because net3.5 doesn't define it
-#if NET6_0 || NETSTANDARD2_0
+#if NET6_0_OR_GREATER || NETSTANDARD2_0
     public static bool RuntimeCorrectContains(this string original, char c)
         => original.Contains(c);
 #else

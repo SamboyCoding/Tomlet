@@ -3,7 +3,6 @@ using System.Linq;
 using Tomlet.Exceptions;
 using Tomlet.Models;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace Tomlet.Tests
 {
@@ -22,7 +21,7 @@ namespace Tomlet.Tests
             return parser.Parse(resource);
         }
 
-        [Fact(Timeout = 5_000)]
+        [Fact]
         public void ASingleKeyValuePairCanBeParsed()
         {
             //This should yield one key, 'key', mapped to one string value, 'value'
