@@ -1,4 +1,5 @@
 ﻿using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Tomlet;
@@ -11,16 +12,14 @@ class Program
 {
     static int Main(string[] args)
     {
-        //Read TOML data from stdin
-        using var reader = new StreamReader(Console.OpenStandardInput());
-        var tomlString = reader.ReadToEnd();
-
         TomlDocument doc;
         try
         {
+            using var reader = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: false);
+            var tomlString = reader.ReadToEnd();
             doc = new TomlParser().Parse(tomlString);
         }
-        catch (TomlException e)
+        catch (Exception e) when (e is TomlException or DecoderFallbackException)
         {
             Console.Error.WriteLine(e);
             return 1;
@@ -128,11 +127,17 @@ class Program
         _ => d.ToString(CultureInfo.InvariantCulture)
     };
     
-    private static string ToRfc3339(TomlOffsetDateTime dateTime) => dateTime.Value.ToString("yyyy-MM-ddTHH:mm:ssK");
-    
-    private static string ToRfc3339(TomlLocalDateTime dateTime) => dateTime.Value.ToString("yyyy-MM-ddTHH:mm:ss");
-    
-    private static string ToRfc3339(TomlLocalDate date) => date.Value.ToString("yyyy-MM-dd");
-    
-    private static string ToRfc3339(TomlLocalTime time) => time.Value.ToString("hh\\:mm\\:ss");
+    private static string ToRfc3339(TomlOffsetDateTime dateTime) =>
+        dateTime.Value.ToString("yyyy-MM-ddTHH:mm:ss.FFFFFFFK", CultureInfo.InvariantCulture);
+
+    private static string ToRfc3339(TomlLocalDateTime dateTime) =>
+        dateTime.Value.ToString("yyyy-MM-ddTHH:mm:ss.FFFFFFF", CultureInfo.InvariantCulture);
+
+    private static string ToRfc3339(TomlLocalDate date) =>
+        date.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    private static string ToRfc3339(TomlLocalTime time) =>
+        time.Value.Ticks % TimeSpan.TicksPerSecond == 0
+            ? time.Value.ToString(@"hh\:mm\:ss", CultureInfo.InvariantCulture)
+            : time.Value.ToString(@"hh\:mm\:ss\.FFFFFFF", CultureInfo.InvariantCulture);
 }
