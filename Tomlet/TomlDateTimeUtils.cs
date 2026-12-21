@@ -8,12 +8,15 @@ namespace Tomlet;
 internal static class TomlDateTimeUtils
 {
     private static readonly Regex DateTimeRegex = new(
-        @"^(?:(\d+)-(0[1-9]|1[012])-(0[1-9]|[12]\d|3[01]))?([\sTt])?(?:([01]\d|2[0-3]):([0-5]\d):([0-5]\d|60)(\.\d+)?((?:[Zz])|(?:[\+|\-](?:[01]\d|2[0-3])(?::[0-6][0-9])?(?::[0-6][0-9])?))?)?$",
+        @"^(?:(\d{4})-(0[1-9]|1[012])-(0[1-9]|[12]\d|3[01]))?([ Tt])?(?:([01]\d|2[0-3]):([0-5]\d):([0-5]\d|60)(\.\d+)?((?:[Zz])|(?:[+-](?:[01]\d|2[0-3]):[0-5]\d))?)?$",
         RegexOptions.Compiled
     );
 
     internal static TomlValue? ParseDateString(string input, int lineNumber)
     {
+        if (string.IsNullOrEmpty(input))
+            return null;
+
         //All groups can be empty.
         //Group 1 - Year
         //Group 2 - Month
@@ -25,12 +28,17 @@ internal static class TomlDateTimeUtils
         //Group 8 - Milliseconds
         //Group 9 - Time zone - if not present, this is a local (date)time. If present without a date or without a time, syntax error.
         var match = DateTimeRegex.Match(input);
+        if (!match.Success)
+            return null;
 
         //If year is present, whole date has to be by the regex.
         var hasYear = !match.Groups[1].Value.IsNullOrWhiteSpace();
         var hasSeparator = !string.IsNullOrEmpty(match.Groups[4].Value);
         var hasHour = !match.Groups[5].Value.IsNullOrWhiteSpace();
         var hasTimezone = !match.Groups[9].Value.IsNullOrWhiteSpace();
+
+        if (!hasYear && !hasHour)
+            return null;
 
         if (hasYear && hasHour && !hasSeparator)
             throw new TomlDateTimeMissingSeparatorException(lineNumber);

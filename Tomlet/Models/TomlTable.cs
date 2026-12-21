@@ -16,6 +16,7 @@ public class TomlTable : TomlValue, IEnumerable<KeyValuePair<string, TomlValue>>
 
     internal bool Locked;
     internal bool Defined;
+    internal bool DefinedByDottedKey;
 
     public bool ForceNoInline { get; set; }
     public int MaxInlineEntriesCount { get; set; } = 3;
@@ -152,9 +153,12 @@ public class TomlTable : TomlValue, IEnumerable<KeyValuePair<string, TomlValue>>
 
     private static bool IsValidKey(string key)
     {
+        if (key.Length == 0)
+            return false;
+
         foreach (var c in key)
         {
-            if (!char.IsLetterOrDigit(c) && c != '_' && c != '-')
+            if (!((int) c).IsValidBareKeyChar())
             {
                 return false;
             }
@@ -177,11 +181,17 @@ public class TomlTable : TomlValue, IEnumerable<KeyValuePair<string, TomlValue>>
                 if (existing is not TomlTable existingTable)
                     throw new TomlDottedKeyParserException(lineNumber, part);
 
+                if (existingTable.Locked)
+                    throw new TomlTableLockedException(lineNumber, string.Join(".", keyParts.ToArray()));
+
+                if (existingTable.Defined)
+                    throw new TomlTableRedefinitionException(lineNumber, string.Join(".", keyParts.ToArray()));
+
                 current = existingTable;
             }
             else
             {
-                var subTable = new TomlTable();
+                var subTable = new TomlTable {DefinedByDottedKey = true};
                 current.Entries[part] = subTable;
                 current = subTable;
             }

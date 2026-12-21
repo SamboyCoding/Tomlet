@@ -13,12 +13,15 @@ internal static class GenericExtensions
     private static readonly HashSet<int> IllegalChars = new()
     {
         '\u0000', '\u0001', '\u0002', '\u0003', '\u0004', '\u0005', '\u0006', '\u0007',
-        '\u0008', '\u000b', '\u000e', '\u000f', '\u0010', '\u0011', '\u0012', '\u0013',
-        '\u0014', '\u0015', '\u0016', '\u0017', '\u0018', '\u0019', '\u001a', '\u001b',
-        '\u001c', '\u001d', '\u001e', '\u001f', '\u007f'
+        '\u0008', '\u000b', '\u000c', '\u000e', '\u000f', '\u0010', '\u0011', '\u0012',
+        '\u0013', '\u0014', '\u0015', '\u0016', '\u0017', '\u0018', '\u0019', '\u001a',
+        '\u001b', '\u001c', '\u001d', '\u001e', '\u001f', '\u007f'
     };
 
-    internal static bool IsWhitespace(this int val) => !val.IsNewline() && char.IsWhiteSpace((char)val);
+    internal static bool IsWhitespace(this int val) => val is ' ' or '\t';
+
+    internal static bool IsValidBareKeyChar(this int val) =>
+        val is (>= 'A' and <= 'Z') or (>= 'a' and <= 'z') or (>= '0' and <= '9') or '_' or '-';
 
     internal static bool IsEquals(this int val) => val == '=';
 
@@ -68,25 +71,47 @@ internal static class GenericExtensions
 
     internal static int SkipWhitespace(this TomletStringReader reader) => reader.ReadWhile(c => c.IsWhitespace()).Length;
 
-    internal static void SkipPotentialCarriageReturn(this TomletStringReader reader)
+    internal static void SkipPotentialCarriageReturn(this TomletStringReader reader, int lineNumber)
     {
         if (reader.TryPeek(out var nextChar) && nextChar == '\r')
+        {
             reader.Read();
+            if (!reader.TryPeek(out var afterCr) || afterCr != '\n')
+                throw new TomlUnescapedUnicodeControlCharException(lineNumber, '\r');
+        }
     }
 
-    internal static void SkipAnyComment(this TomletStringReader reader)
+    internal static void SkipAnyComment(this TomletStringReader reader, int lineNumber)
     {
-        //Skip anything up until the \r or \n if we start with a hash.
         if (reader.TryPeek(out var maybeHash) && maybeHash.IsHashSign())
-            reader.ReadWhile(commentChar => !commentChar.IsNewline());
+        {
+            var comment = reader.ReadWhile(commentChar => !commentChar.IsNewline());
+            foreach (var c in comment)
+                ((int) c).EnsureLegalChar(lineNumber);
+        }
     }
 
-    internal static int SkipAnyNewlineOrWhitespace(this TomletStringReader reader)
+    internal static int SkipAnyNewlineOrWhitespace(this TomletStringReader reader, int lineNumber)
     {
-        return reader.ReadWhile(c => c.IsNewline() || c.IsWhitespace()).Count(c => c == '\n');
+        var newlines = 0;
+        while (reader.TryPeek(out var nextChar) && (nextChar.IsNewline() || nextChar.IsWhitespace()))
+        {
+            reader.Read();
+            if (nextChar == '\r')
+            {
+                if (!reader.TryPeek(out var afterCr) || afterCr != '\n')
+                    throw new TomlUnescapedUnicodeControlCharException(lineNumber + newlines, '\r');
+            }
+            else if (nextChar == '\n')
+            {
+                newlines++;
+            }
+        }
+
+        return newlines;
     }
 
-    internal static int SkipAnyCommentNewlineWhitespaceEtc(this TomletStringReader reader)
+    internal static int SkipAnyCommentNewlineWhitespaceEtc(this TomletStringReader reader, int lineNumber)
     {
         var countRead = 0;
         while (reader.TryPeek(out var nextChar))
@@ -95,14 +120,32 @@ internal static class GenericExtensions
                 break;
 
             if (nextChar.IsHashSign())
-                reader.SkipAnyComment();
-            countRead += reader.SkipAnyNewlineOrWhitespace();
+                reader.SkipAnyComment(lineNumber + countRead);
+            countRead += reader.SkipAnyNewlineOrWhitespace(lineNumber + countRead);
         }
 
         return countRead;
     }
 
-    internal static int SkipAnyNewline(this TomletStringReader reader) => reader.ReadWhile(c => c.IsNewline()).Count(c => c == '\n');
+    internal static int SkipAnyNewline(this TomletStringReader reader, int lineNumber)
+    {
+        var newlines = 0;
+        while (reader.TryPeek(out var nextChar) && nextChar.IsNewline())
+        {
+            reader.Read();
+            if (nextChar == '\r')
+            {
+                if (!reader.TryPeek(out var afterCr) || afterCr != '\n')
+                    throw new TomlUnescapedUnicodeControlCharException(lineNumber + newlines, '\r');
+            }
+            else if (nextChar == '\n')
+            {
+                newlines++;
+            }
+        }
+
+        return newlines;
+    }
 
     internal static char[] ReadChars(this TomletStringReader reader, int count)
     {

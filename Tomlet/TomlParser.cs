@@ -42,7 +42,7 @@ public class TomlParser
                 //We have more to read.
                 //By the time we get back to this position in the main loop, we've fully consumed any structure.
                 //So that means we're at the start of a line - which could be a comment, table-array or table header, a key-value pair, or just whitespace.
-                _lineNumber += reader.SkipAnyNewlineOrWhitespace();
+                _lineNumber += reader.SkipAnyNewlineOrWhitespace(_lineNumber);
 
                 lastPrecedingComment = ReadAnyPotentialMultilineComment(reader);
 
@@ -82,7 +82,7 @@ public class TomlParser
                 reader.SkipWhitespace();
 
                 //Ensure we have a newline
-                reader.SkipPotentialCarriageReturn();
+                reader.SkipPotentialCarriageReturn(_lineNumber);
                 if (!reader.ExpectAndConsume('\n') && reader.TryPeek(out var shouldHaveBeenLf))
                     //Not EOF and found a non-newline char
                     throw new TomlMissingNewlineException(_lineNumber, (char) shouldHaveBeenLf);
@@ -205,11 +205,17 @@ public class TomlParser
                 {
                     bareChar.EnsureLegalChar(_lineNumber);
 
-                    if (bareChar.IsWhitespace() || bareChar.IsPeriod() || charSignalsEndOfKey(bareChar))
+                    if (bareChar.IsWhitespace() || bareChar.IsPeriod() || bareChar.IsNewline() || charSignalsEndOfKey(bareChar))
                         break;
+
+                    if (!bareChar.IsValidBareKeyChar())
+                        throw new InvalidTomlKeyException(((char) bareChar).ToString());
 
                     sb.Append((char) reader.Read());
                 }
+
+                if (sb.Length == 0)
+                    throw new NoTomlKeyException(_lineNumber);
 
                 part = sb.ToString();
             }
@@ -307,17 +313,14 @@ public class TomlParser
                 //Number. Maybe floating-point.
                 //i and n indicate special floating point values (inf and nan).
 
-                //Read a string, stopping if we hit an equals, whitespace, newline, or comment.
                 var stringValue = reader.ReadWhile(valueChar => !valueChar.IsEquals() && !valueChar.IsNewline() && !valueChar.IsHashSign() && !valueChar.IsComma() && !valueChar.IsEndOfArrayChar() && !valueChar.IsEndOfInlineObjectChar())
-                    .ToLowerInvariant().Trim();
+                    .Trim(' ', '\t');
 
-                if (stringValue.Contains(':') || stringValue.Contains('t') || stringValue.Contains(' ') || stringValue.Contains('z'))
+                if (stringValue.Contains(':') || stringValue.Contains('T') || stringValue.Contains('t') || stringValue.Contains(' ') || stringValue.Contains('Z') || stringValue.Contains('z'))
                     value = TomlDateTimeUtils.ParseDateString(stringValue, _lineNumber) ?? throw new InvalidTomlDateTimeException(_lineNumber, stringValue);
-                else if (stringValue.Contains('.') || (stringValue.Contains('e') && !stringValue.StartsWith("0x")) || stringValue.Contains('n') || stringValue.Contains('i'))
-                    //Try parse as a double, then fall back to a date/time.
+                else if (stringValue.Contains('.') || ((stringValue.Contains('e') || stringValue.Contains('E')) && !stringValue.StartsWith("0x")) || stringValue.Contains('n') || stringValue.Contains('i'))
                     value = TomlDouble.Parse(stringValue) ?? TomlDateTimeUtils.ParseDateString(stringValue, _lineNumber) ?? throw new InvalidTomlNumberException(_lineNumber, stringValue);
                 else
-                    //Try parse as a long, then fall back to a date/time.
                     value = TomlLong.Parse(stringValue) ?? TomlDateTimeUtils.ParseDateString(stringValue, _lineNumber) ?? throw new InvalidTomlNumberException(_lineNumber, stringValue);
 
                 break;
@@ -389,7 +392,9 @@ public class TomlParser
 
             if (fourDigitUnicodeMode || eightDigitUnicodeMode)
             {
-                //Handle \u1234 and \U12345678
+                if (!((char) nextChar).IsHexDigit())
+                    throw new InvalidTomlEscapeException(_lineNumber, $"\\{(fourDigitUnicodeMode ? 'u' : 'U')}{unicodeStringBuilder}{(char) nextChar}");
+
                 unicodeStringBuilder.Append((char) nextChar);
 
                 if (fourDigitUnicodeMode && unicodeStringBuilder.Length == 4 || eightDigitUnicodeMode && unicodeStringBuilder.Length == 8)
@@ -412,6 +417,9 @@ public class TomlParser
             content.Append((char) nextChar);
         }
 
+        if (escapeMode || fourDigitUnicodeMode || eightDigitUnicodeMode)
+            throw new InvalidTomlEscapeException(_lineNumber, $"\\{(fourDigitUnicodeMode ? 'u' : eightDigitUnicodeMode ? 'U' : ' ')}{unicodeStringBuilder}");
+
         if (consumeClosingQuote)
         {
             if (!reader.ExpectAndConsume('"'))
@@ -426,16 +434,11 @@ public class TomlParser
         if (unicodeString.Any(c => !c.IsHexDigit()))
             throw new InvalidTomlEscapeException(_lineNumber, $"\\{(fourDigitMode ? 'u' : 'U')}{unicodeString}");
 
-        if (fourDigitMode)
-        {
-            //16-bit char
-            var decodedChar = short.Parse(unicodeString, NumberStyles.HexNumber);
-            return ((char) decodedChar).ToString();
-        }
+        var codePoint = int.Parse(unicodeString, NumberStyles.HexNumber);
+        if (codePoint is >= 0xD800 and <= 0xDFFF || codePoint > 0x10FFFF)
+            throw new InvalidTomlEscapeException(_lineNumber, $"\\{(fourDigitMode ? 'u' : 'U')}{unicodeString}");
 
-        //32-bit char
-        var decodedChars = int.Parse(unicodeString, NumberStyles.HexNumber);
-        return char.ConvertFromUtf32(decodedChars);
+        return char.ConvertFromUtf32(codePoint);
     }
 
     private char? HandleEscapedChar(int escapedChar, out bool fourDigitUnicodeMode, out bool eightDigitUnicodeMode, bool allowNewline = false)
@@ -506,35 +509,34 @@ public class TomlParser
     private TomlValue ReadMultiLineLiteralString(TomletStringReader reader)
     {
         var content = new StringBuilder();
-        //Ignore any first-line newlines
-        _lineNumber += reader.SkipAnyNewline();
+        var closed = false;
+        _lineNumber += reader.SkipAnyNewline(_lineNumber);
         while (reader.TryPeek(out _))
         {
             var nextChar = reader.Read();
             nextChar.EnsureLegalChar(_lineNumber);
+
+            if (nextChar == '\r' && (!reader.TryPeek(out var afterCr) || afterCr != '\n'))
+                throw new TomlUnescapedUnicodeControlCharException(_lineNumber, '\r');
 
             if (!nextChar.IsSingleQuote())
             {
                 content.Append((char) nextChar);
 
                 if (nextChar == '\n')
-                    _lineNumber++; //We've wrapped to a new line.
+                    _lineNumber++;
 
                 continue;
             }
 
-            //We have a single quote.
-            //Is it alone? if so, just continue.
             if (!reader.TryPeek(out var potentialSecondQuote) || !potentialSecondQuote.IsSingleQuote())
             {
                 content.Append('\'');
                 continue;
             }
 
-            //We have two quotes in a row. Consume the second one
             reader.Read();
 
-            //Do we have three?
             if (!reader.TryPeek(out var potentialThirdQuote) || !potentialThirdQuote.IsSingleQuote())
             {
                 content.Append('\'');
@@ -542,37 +544,37 @@ public class TomlParser
                 continue;
             }
 
-            //Ok we have at least three quotes. Consume the third.
             reader.Read();
 
             if (!reader.TryPeek(out var afterThirdQuote) || !afterThirdQuote.IsSingleQuote())
-                //And ONLY three quotes. End of literal.
+            {
+                closed = true;
                 break;
+            }
 
-            //We're at 4 single quotes back-to-back at this point, and the max is 5. I'm just going to do this without a loop because it's probably actually less code.
-            //Consume the fourth.
             reader.Read();
-            //And we have to append one single quote to our string.
             content.Append('\'');
 
-            //Check for a 5th.
             if (!reader.TryPeek(out var potentialFifthQuote) || !potentialFifthQuote.IsSingleQuote())
-                //Four in total, so we bail out here.
+            {
+                closed = true;
                 break;
+            }
 
-            //We have a 5th. Consume it.
             reader.Read();
-            //And append to output
             content.Append('\'');
 
-            //Check for sixth
             if (!reader.TryPeek(out var potentialSixthQuote) || !potentialSixthQuote.IsSingleQuote())
-                //Five in total, so we bail out here.
+            {
+                closed = true;
                 break;
+            }
 
-            //We have a sixth. This is a syntax error.
             throw new TripleQuoteInTomlMultilineLiteralException(_lineNumber);
         }
+
+        if (!closed)
+            throw new UnterminatedTomlStringException(_lineNumber);
 
         return new TomlString(content.ToString());
     }
@@ -580,6 +582,7 @@ public class TomlParser
     private TomlValue ReadMultiLineBasicString(TomletStringReader reader)
     {
         var content = new StringBuilder();
+        var closed = false;
 
         var escapeMode = false;
         var fourDigitUnicodeMode = false;
@@ -587,28 +590,28 @@ public class TomlParser
 
         var unicodeStringBuilder = new StringBuilder();
 
-        //Leading newlines are ignored
-        _lineNumber += reader.SkipAnyNewline();
+        _lineNumber += reader.SkipAnyNewline(_lineNumber);
 
         while (reader.TryPeek(out _))
         {
             var nextChar = reader.Read();
             nextChar.EnsureLegalChar(_lineNumber);
 
+            if (nextChar == '\r' && (!reader.TryPeek(out var afterCr) || afterCr != '\n'))
+                throw new TomlUnescapedUnicodeControlCharException(_lineNumber, '\r');
+
             if (nextChar == '\\' && !escapeMode)
             {
                 escapeMode = true;
-                continue; //Don't append
+                continue;
             }
 
             if (escapeMode)
             {
                 escapeMode = false;
-                
-                //If the escaped char is whitespace, and there's no other non-whitespace on this line, we skip all whitespace until the next non-whitespace char.
+
                 if (nextChar.IsWhitespace() || nextChar.IsNewline())
                 {
-                    //Check that everything else on this line is whitespace
                     var backtrack = 0;
                     var skipWhitespace = false;
                     while (reader.TryPeek(out var nextCharOnLine))
@@ -623,39 +626,29 @@ public class TomlParser
                         }
 
                         if (!nextCharOnLine.IsWhitespace())
-                        {
-                            //Backslash-whitespace but then non-whitespace char before newline, this is invalid, we can break here and let HandleEscapedChar deal with it
                             break;
-                        }
                     }
-                    
-                    //Return back to where we were
+
                     reader.Backtrack(backtrack);
 
                     if (skipWhitespace)
                     {
-                        _lineNumber += reader.SkipAnyNewlineOrWhitespace();
-                        continue; //The main while loop
+                        _lineNumber += reader.SkipAnyNewlineOrWhitespace(_lineNumber);
+                        continue;
                     }
-                    
-                    //Otherwise we drop down to HandleEscapedChar, which will throw due to the whitespace
                 }
-                
+
                 var toAppend = HandleEscapedChar(nextChar, out fourDigitUnicodeMode, out eightDigitUnicodeMode, true);
 
                 if (toAppend.HasValue)
                     content.Append(toAppend.Value);
                 else if (nextChar.IsNewline())
                 {
-                    //Ensure we've fully consumed the newline
                     if (nextChar == '\r' && !reader.ExpectAndConsume('\n'))
-                        throw new Exception($"Found a CR without an LF on line {_lineNumber}");
+                        throw new TomlUnescapedUnicodeControlCharException(_lineNumber, '\r');
 
-                    //Increment line number
                     _lineNumber++;
-
-                    //Escaped newline indicates we skip this newline and any whitespace at the start of the next line
-                    _lineNumber += reader.SkipAnyNewlineOrWhitespace();
+                    _lineNumber += reader.SkipAnyNewlineOrWhitespace(_lineNumber);
                 }
 
                 continue;
@@ -663,7 +656,9 @@ public class TomlParser
 
             if (fourDigitUnicodeMode || eightDigitUnicodeMode)
             {
-                //Handle \u1234 and \U12345678
+                if (!((char) nextChar).IsHexDigit())
+                    throw new InvalidTomlEscapeException(_lineNumber, $"\\{(fourDigitUnicodeMode ? 'u' : 'U')}{unicodeStringBuilder}{(char) nextChar}");
+
                 unicodeStringBuilder.Append((char) nextChar);
 
                 if (fourDigitUnicodeMode && unicodeStringBuilder.Length == 4 || eightDigitUnicodeMode && unicodeStringBuilder.Length == 8)
@@ -689,20 +684,14 @@ public class TomlParser
                 continue;
             }
 
-            //Like above, check for up to 6 quotes.
-
-            //We have a double quote.
-            //Is it alone? if so, just continue.
             if (!reader.TryPeek(out var potentialSecondQuote) || !potentialSecondQuote.IsDoubleQuote())
             {
                 content.Append('"');
                 continue;
             }
 
-            //We have two quotes in a row. Consume the second one
             reader.Read();
 
-            //Do we have three?
             if (!reader.TryPeek(out var potentialThirdQuote) || !potentialThirdQuote.IsDoubleQuote())
             {
                 content.Append('"');
@@ -710,148 +699,138 @@ public class TomlParser
                 continue;
             }
 
-            //Ok we have at least three quotes. Consume the third.
             reader.Read();
 
             if (!reader.TryPeek(out var afterThirdQuote) || !afterThirdQuote.IsDoubleQuote())
-                //And ONLY three quotes. End of literal.
+            {
+                closed = true;
                 break;
+            }
 
-            //Like above, just going to bruteforce this out instead of writing a loop.
-            //Consume the fourth.
             reader.Read();
-            //And we have to append one double quote to our string.
             content.Append('"');
 
-            //Check for a 5th.
             if (!reader.TryPeek(out var potentialFifthQuote) || !potentialFifthQuote.IsDoubleQuote())
-                //Four in total, so we bail out here.
+            {
+                closed = true;
                 break;
+            }
 
-            //We have a 5th. Consume it.
             reader.Read();
-            //And append to output
             content.Append('"');
 
-            //Check for sixth
             if (!reader.TryPeek(out var potentialSixthQuote) || !potentialSixthQuote.IsDoubleQuote())
-                //Five in total, so we bail out here.
+            {
+                closed = true;
                 break;
+            }
 
-            //We have a sixth. This is a syntax error.
             throw new TripleQuoteInTomlMultilineSimpleStringException(_lineNumber);
         }
+
+        if (!closed)
+            throw new UnterminatedTomlStringException(_lineNumber);
 
         return new TomlString(content.ToString());
     }
 
     private TomlArray ReadArray(TomletStringReader reader)
     {
-        //Consume the opening bracket
         if (!reader.ExpectAndConsume('['))
             throw new ArgumentException("Internal Tomlet Bug: ReadArray called and first char is not a [");
 
-        //Move to the first value
-        _lineNumber += reader.SkipAnyCommentNewlineWhitespaceEtc();
+        _lineNumber += reader.SkipAnyCommentNewlineWhitespaceEtc(_lineNumber);
 
         var result = new TomlArray();
 
         while (reader.TryPeek(out _))
         {
-            //Skip any empty lines
-            _lineNumber += reader.SkipAnyCommentNewlineWhitespaceEtc();
+            _lineNumber += reader.SkipAnyCommentNewlineWhitespaceEtc(_lineNumber);
 
             if (!reader.TryPeek(out var nextChar))
                 throw new TomlEndOfFileException(_lineNumber);
 
-            //Check for end of array here (helps with trailing commas, which are legal)
             if (nextChar.IsEndOfArrayChar())
                 break;
 
-            //Read a value
             result.ArrayValues.Add(ReadValue(reader));
 
-            //Skip any whitespace or newlines, NOT comments - that would be a syntax error
-            _lineNumber += reader.SkipAnyNewlineOrWhitespace();
+            _lineNumber += reader.SkipAnyNewlineOrWhitespace(_lineNumber);
 
             if (!reader.TryPeek(out var postValueChar))
                 throw new TomlEndOfFileException(_lineNumber);
 
             if (postValueChar.IsEndOfArrayChar())
-                break; //end of array
+                break;
 
             if (!postValueChar.IsComma())
                 throw new TomlArraySyntaxException(_lineNumber, (char) postValueChar);
 
-            reader.ExpectAndConsume(','); //We've already verified we have one.
+            reader.ExpectAndConsume(',');
         }
 
-        reader.ExpectAndConsume(']');
+        if (!reader.ExpectAndConsume(']'))
+            throw new TomlEndOfFileException(_lineNumber);
 
         return result;
     }
 
     private TomlTable ReadInlineTable(TomletStringReader reader)
     {
-        //Consume the opening brace
         if (!reader.ExpectAndConsume('{'))
             throw new ArgumentException("Internal Tomlet Bug: ReadInlineTable called and first char is not a {");
 
-        //Move to the first key
-        _lineNumber += reader.SkipAnyCommentNewlineWhitespaceEtc();
+        reader.SkipWhitespace();
+
+        if (!reader.TryPeek(out var firstChar))
+            throw new TomlEndOfFileException(_lineNumber);
 
         var result = new TomlTable {Defined = true};
 
-        while (reader.TryPeek(out _))
+        if (!firstChar.IsEndOfInlineObjectChar())
         {
-            //Skip any whitespace. Do not skip comments or newlines, those aren't allowed. 
-            reader.SkipWhitespace();
-
-            if (!reader.TryPeek(out var nextChar))
-                throw new TomlEndOfFileException(_lineNumber);
-
-            //Note that this is only needed when we first enter the loop, in case of an empty inline table
-            if (nextChar.IsEndOfInlineObjectChar())
-                break;
-
-            //Newlines are not permitted
-            if (nextChar.IsNewline())
-                throw new NewLineInTomlInlineTableException(_lineNumber);
-
-            //Note that unlike in the above case, we do not check for the end of the value here. Trailing commas aren't permitted
-            //and so all cases where the table ends should be handled at the end of this look
-            try
+            while (reader.TryPeek(out _))
             {
-                ReadKeyValuePair(reader, out var keyParts, out var value);
-                result.ParserPutValue(keyParts, value, _lineNumber);
+                reader.SkipWhitespace();
+
+                if (!reader.TryPeek(out var nextChar))
+                    throw new TomlEndOfFileException(_lineNumber);
+
+                if (nextChar.IsNewline())
+                    throw new NewLineInTomlInlineTableException(_lineNumber);
+
+                if (nextChar.IsEndOfInlineObjectChar())
+                    throw new TomlInlineTableSeparatorException(_lineNumber, (char) nextChar);
+
+                try
+                {
+                    ReadKeyValuePair(reader, out var keyParts, out var value);
+                    result.ParserPutValue(keyParts, value, _lineNumber);
+                }
+                catch (TomlException ex) when (ex is TomlMissingEqualsException or NoTomlKeyException or TomlWhitespaceInKeyException or InvalidTomlKeyException)
+                {
+                    throw new InvalidTomlInlineTableException(_lineNumber, ex);
+                }
+
+                reader.SkipWhitespace();
+
+                if (!reader.TryPeek(out var postValueChar))
+                    throw new TomlEndOfFileException(_lineNumber);
+
+                if (reader.ExpectAndConsume(','))
+                    continue;
+
+                if (postValueChar.IsEndOfInlineObjectChar())
+                    break;
+
+                throw new TomlInlineTableSeparatorException(_lineNumber, (char) postValueChar);
             }
-            catch (TomlException ex) when (ex is TomlMissingEqualsException or NoTomlKeyException or TomlWhitespaceInKeyException)
-            {
-                //Wrap missing keys or equals signs in a parent exception.
-                throw new InvalidTomlInlineTableException(_lineNumber, ex);
-            }
-
-            if (!reader.TryPeek(out var postValueChar))
-                throw new TomlEndOfFileException(_lineNumber);
-
-            if (reader.ExpectAndConsume(','))
-                continue; //Comma, we have more.
-
-            //Non-comma, consume any whitespace
-            reader.SkipWhitespace();
-
-            if (!reader.TryPeek(out postValueChar))
-                throw new TomlEndOfFileException(_lineNumber);
-
-            if (postValueChar.IsEndOfInlineObjectChar())
-                break; //end of table
-
-            throw new TomlInlineTableSeparatorException(_lineNumber, (char) postValueChar);
         }
 
-        reader.ExpectAndConsume('}');
+        if (!reader.ExpectAndConsume('}'))
+            throw new TomlEndOfFileException(_lineNumber);
 
-        result.Locked = true; //Defined inline, cannot be later modified
+        result.Locked = true;
         return result;
     }
 
@@ -878,7 +857,10 @@ public class TomlParser
             if (existing is not TomlTable existingTable)
                 throw new TomlKeyRedefinitionException(_lineNumber, fullKeyName);
 
-            if (existingTable.Defined)
+            if (existingTable.Locked)
+                throw new TomlTableLockedException(_lineNumber, fullKeyName);
+
+            if (existingTable.Defined || existingTable.DefinedByDottedKey)
                 throw new TomlTableRedefinitionException(_lineNumber, fullKeyName);
 
             table = existingTable;
@@ -892,7 +874,7 @@ public class TomlParser
 
         reader.SkipWhitespace();
         table.Comments.InlineComment = ReadAnyPotentialInlineComment(reader);
-        reader.SkipPotentialCarriageReturn();
+        reader.SkipPotentialCarriageReturn(_lineNumber);
 
         if (reader.TryPeek(out var shouldBeNewline) && !shouldBeNewline.IsNewline())
             throw new TomlMissingNewlineException(_lineNumber, (char) shouldBeNewline);
@@ -941,7 +923,7 @@ public class TomlParser
 
         reader.SkipWhitespace();
         _currentTable.Comments.InlineComment = ReadAnyPotentialInlineComment(reader);
-        reader.SkipPotentialCarriageReturn();
+        reader.SkipPotentialCarriageReturn(_lineNumber);
 
         if (reader.TryPeek(out var shouldBeNewline) && !shouldBeNewline.IsNewline())
             throw new TomlMissingNewlineException(_lineNumber, (char) shouldBeNewline);
@@ -958,7 +940,12 @@ public class TomlParser
             if (parent.Entries.TryGetValue(part, out var existing))
             {
                 if (existing is TomlTable subTable)
+                {
+                    if (subTable.Locked)
+                        throw new TomlTableLockedException(_lineNumber, part);
+
                     parent = subTable;
+                }
                 else if (existing is TomlArray {IsLockedToBeTableArray: true} array)
                     parent = (TomlTable) array.ArrayValues[array.ArrayValues.Count - 1];
                 else
@@ -980,37 +967,34 @@ public class TomlParser
         if (!reader.ExpectAndConsume('#'))
             return null; //No comment
             
-        var ret = reader.ReadWhile(c => !c.IsNewline()).Trim();
+        var ret = reader.ReadWhile(c => !c.IsNewline());
+        foreach (var c in ret)
+            ((int) c).EnsureLegalChar(_lineNumber);
 
-        if (ret.Length < 1) 
+        ret = ret.Trim(' ', '\t');
+
+        if (ret.Length < 1)
             return null;
-            
-        if(ret[0] == ' ')
-            ret = ret.Substring(1);
-            
-        foreach (var i in ret.Select(c => (int) c)) 
-            i.EnsureLegalChar(_lineNumber);
 
         return ret;
-
     }
-        
+
     private string? ReadAnyPotentialMultilineComment(TomletStringReader reader)
     {
         var ret = new StringBuilder();
         while (reader.ExpectAndConsume('#'))
         {
             var line = reader.ReadWhile(c => !c.IsNewline());
-                
-            if(line.Length > 0 && line[0] == ' ')
+
+            if (line.Length > 0 && line[0] == ' ')
                 line = line.Substring(1);
-                
-            foreach (var i in line.Select(c => (int) c)) 
+
+            foreach (var i in line.Select(c => (int) c))
                 i.EnsureLegalChar(_lineNumber);
-                
+
             ret.Append(line);
 
-            _lineNumber += reader.SkipAnyNewlineOrWhitespace();
+            _lineNumber += reader.SkipAnyNewlineOrWhitespace(_lineNumber);
         }
 
         if (ret.Length == 0)

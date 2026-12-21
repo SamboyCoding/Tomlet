@@ -227,4 +227,89 @@ public class ExceptionTests
         //A key with both quotes
         AssertThrows<InvalidTomlKeyException>(() => doc.GetLong("\"hello'"));
     }
+
+    [Theory]
+    [InlineData("a = 01")]
+    [InlineData("a = -01")]
+    [InlineData("a = 0X1")]
+    [InlineData("a = 0O1")]
+    [InlineData("a = 0B1")]
+    [InlineData("a = 03.14")]
+    [InlineData("a = 1.")]
+    [InlineData("a = -.5")]
+    [InlineData("a = 1_.2")]
+    [InlineData("a = 1._2")]
+    [InlineData("a = 1e_2")]
+    [InlineData("a = 1_e2")]
+    public void InvalidToml10NumbersThrow(string input) =>
+        AssertThrows<InvalidTomlNumberException>(() => GetDocument(input));
+
+    [Theory]
+    [InlineData("a = \"\\ue\"")]
+    [InlineData("a = \"\\U0000\"")]
+    [InlineData("a = \"\\uD801\"")]
+    [InlineData("a = \"\"\"\\uD801\"\"\"")]
+    [InlineData("a = \"\"\"\\Ux\"\"\"")]
+    public void InvalidUnicodeEscapesThrow(string input) =>
+        AssertThrows<InvalidTomlEscapeException>(() => GetDocument(input));
+
+    [Theory]
+    [InlineData("a = \"\"\"unterminated")]
+    [InlineData("a = '''unterminated")]
+    [InlineData("a = \"\"\"\\\"\"\"")]
+    public void UnterminatedMultilineStringsThrow(string input) =>
+        AssertThrows<UnterminatedTomlStringException>(() => GetDocument(input));
+
+    [Theory]
+    [InlineData("a = [")]
+    [InlineData("a = {")]
+    public void UnclosedCollectionThrows(string input) =>
+        AssertThrows<TomlEndOfFileException>(() => GetDocument(input));
+
+    [Fact]
+    public void TrailingCommaInToml10InlineTableThrows() =>
+        AssertThrows<TomlInlineTableSeparatorException>(() => GetDocument("a = { b = 1, }"));
+
+    [Fact]
+    public void DoubleCommaInInlineTableThrows() =>
+        AssertThrows<InvalidTomlInlineTableException>(() => GetDocument("a = { b = 1,, c = 2 }"));
+
+    [Theory]
+    [InlineData("[fruit]\napple.color = \"red\"\n[fruit.apple]")]
+    [InlineData("[a.b.c]\nz = 9\n[a]\nb.c.t = 1")]
+    public void InvalidDottedKeyTableRedefinitionsThrow(string input) =>
+        AssertThrows<TomlTableRedefinitionException>(() => GetDocument(input));
+
+    [Fact]
+    public void ExtendingInlineTableWithSubTableHeaderThrows() =>
+        AssertThrows<TomlTableLockedException>(() => GetDocument("a = {}\n[a.b]"));
+
+    [Theory]
+    [InlineData("! = 1")]
+    [InlineData("bare!key = 1")]
+    [InlineData("[bare!key]")]
+    [InlineData("μ = 1")]
+    [InlineData("\u3000foo = 1")]
+    public void InvalidBareKeyCharactersThrow(string input) =>
+        AssertThrows<InvalidTomlKeyException>(() => GetDocument(input));
+
+    [Theory]
+    [InlineData("a = 1\r")]
+    [InlineData("a = 1 # \f")]
+    [InlineData("\f")]
+    [InlineData("\v")]
+    public void BareCrAndForbiddenControlCharsThrow(string input) =>
+        AssertThrows<TomlUnescapedUnicodeControlCharException>(() => GetDocument(input));
+
+    [Theory]
+    [InlineData("a = 24:00:00")]
+    [InlineData("a = 17:45")]
+    [InlineData("a = 1:32:00")]
+    [InlineData("a = 1997-09-09T09:09:09+09")]
+    public void InvalidToml10DateTimesThrow(string input) =>
+        AssertThrows<InvalidTomlDateTimeException>(() => GetDocument(input));
+
+    [Fact]
+    public void ThreeDigitYearThrows() =>
+        AssertThrows<InvalidTomlNumberException>(() => GetDocument("a = 199-09-09"));
 }

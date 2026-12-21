@@ -51,18 +51,17 @@ namespace Tomlet.Tests
          [InlineData("normal-key", "normal-key")]
          [InlineData("normal_key", "normal_key")]
          [InlineData("normalkey", "normalkey")]
-         [InlineData("\"key with spaces\"", "\"key with spaces\"")]
+         [InlineData("key with spaces", "\"key with spaces\"")]
          [InlineData("key!with{}(*%&)random[other+symbols", "\"key!with{}(*%&)random[other+symbols\"")]
          [InlineData("key/with/slashes", "\"key/with/slashes\"")]
          [InlineData("Nam\\e", "\"Nam\\\\e\"")]
          public void KeysShouldBeSerializedCorrectly(string inputKey, string expectedKey)
          {
-             var inputString = $"""
-             ["Test Table"]
-             {inputKey} = "value"
-             """;
-             
-             var document = GetDocument(inputString);
+             var document = TomlDocument.CreateEmpty();
+             var subTable = new TomlTable();
+             subTable.PutValue(inputKey, new TomlString("value"), quote: true);
+             document.PutValue("Test Table", subTable, quote: true);
+
              var serializedDocument = document.SerializedValue.Trim();
              Assert.Contains(expectedKey, serializedDocument);
          }
