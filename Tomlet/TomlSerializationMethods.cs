@@ -123,6 +123,7 @@ public static class TomlSerializationMethods
     }
 
 #if MODERN_DOTNET
+    [UnconditionalSuppressMessage("AOT", "IL2072", Justification = "Any runtime value serialized via object/dynamic must have been constructed in consuming code, so its members are already preserved.")]
 #if NET7_0_OR_GREATER
     [RequiresDynamicCode("The native code for underlying implementations of serialize helper methods may not be available for a given type.")]
 #endif // NET7_0_OR_GREATER
@@ -132,9 +133,24 @@ public static class TomlSerializationMethods
 #endif
     {
         options ??= TomlSerializerOptions.Default;
-            
+
         if (Serializers.TryGetValue(t, out var value))
             return (Serialize<object>)value;
+
+        if (t == typeof(object))
+        {
+            return o =>
+            {
+                if (o == null)
+                    return null;
+
+                var runtimeType = o.GetType();
+                if (runtimeType == typeof(object))
+                    return new TomlTable();
+
+                return GetSerializer(runtimeType, options).Invoke(o);
+            };
+        }
 
         //First check, lists and arrays get serialized as enumerables.
         if (t.IsArray || t is { Namespace: "System.Collections.Generic", Name: "List`1" })
@@ -185,6 +201,9 @@ public static class TomlSerializationMethods
             
         if (Deserializers.TryGetValue(t, out var value))
             return (Deserialize<object>)value;
+
+        if (t == typeof(object))
+            return DeserializeDynamicObject;
 
         //We allow deserializing to IEnumerable fields/props, by setting them an array. We DO NOT do anything for classes that implement IEnumerable, though, because that would mess with deserializing lists, dictionaries, etc.
         if (t.IsArray || t.IsInterface && typeof(IEnumerable).IsAssignableFrom(t)) 
@@ -479,13 +498,27 @@ public static class TomlSerializationMethods
         }
     }
 
+    private static object DeserializeDynamicObject(TomlValue value) => value switch
+    {
+        TomlString s => s.Value,
+        TomlLong l => l.Value,
+        TomlDouble d => d.Value,
+        TomlBoolean b => b.Value,
+        TomlOffsetDateTime odt => odt.Value,
+        ITomlValueWithDateTime dt => dt.Value,
+        TomlLocalTime lt => lt.Value,
+        TomlArray arr => arr.ArrayValues.Select(DeserializeDynamicObject).ToArray(),
+        TomlTable tbl => tbl.Entries.ToDictionary(kvp => kvp.Key, kvp => DeserializeDynamicObject(kvp.Value)),
+        _ => value
+    };
+
     internal static void Register(Type t, Serialize<object>? serializer, Deserialize<object>? deserializer)
     {
         if (serializer != null)
-            RegisterSerializer(serializer);
+            Serializers[t] = serializer;
 
         if (deserializer != null)
-            RegisterDeserializer(deserializer);
+            Deserializers[t] = deserializer;
     }
 
     private static void RegisterDeserializer<T>(Deserialize<T> deserializer)

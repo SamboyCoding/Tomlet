@@ -148,9 +148,6 @@ internal static class TomlCompositeSerializer
             };
         }
 
-        //Cache composite deserializer.
-        TomlSerializationMethods.Register(type, serializer, null);
-
         return serializer;
     }
 }
