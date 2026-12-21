@@ -1,4 +1,5 @@
 ﻿using System.Linq;
+using Tomlet.Attributes;
 using Tomlet.Models;
 using Xunit;
 
@@ -198,6 +199,52 @@ namespace Tomlet.Tests
                 entry => Assert.Equal(Assert.IsType<TomlLong>(entry).StringValue, Assert.IsType<TomlLong>(entry).ToString()),
                 entry => Assert.Equal(Assert.IsType<TomlLong>(entry).StringValue, Assert.IsType<TomlLong>(entry).ToString())
             );
+        }
+
+        private class StringStyleModel
+        {
+            [TomlSerializeStringAs(TomlStringKind.Basic)]
+            public string BasicProp { get; set; }
+
+            [TomlSerializeStringAs(TomlStringKind.MultilineBasic)]
+            public string MultilineBasicProp { get; set; }
+
+            [TomlSerializeStringAs(TomlStringKind.Literal)]
+            public string LiteralProp { get; set; }
+
+            [TomlSerializeStringAs(TomlStringKind.MultilineLiteral)]
+            public string MultilineLiteralProp { get; set; }
+
+            [TomlSerializeStringAs(TomlStringKind.MultilineLiteral)]
+            public string FallbackField;
+        }
+
+        [Fact]
+        public void TomlSerializeStringAsAttributeControlsStringKindAndRoundTrips()
+        {
+            var model = new StringStyleModel
+            {
+                BasicProp = @"C:\path ""quoted""",
+                MultilineBasicProp = "line 1\n\"\"\"three\"\"\"\nline 3\"",
+                LiteralProp = "plain text",
+                MultilineLiteralProp = "    if (!x) arr = [];\n    if (!y) arr = [];\n",
+                FallbackField = "contains ''' triple single quotes\nand newline"
+            };
+
+            var toml = TomletMain.TomlStringFrom(model)!;
+
+            Assert.Contains("BasicProp = \"C:\\\\path \\\"quoted\\\"\"", toml);
+            Assert.Contains("MultilineBasicProp = \"\"\"\n", toml);
+            Assert.Contains("LiteralProp = 'plain text'", toml);
+            Assert.Contains("MultilineLiteralProp = '''\n    if (!x) arr = [];\n    if (!y) arr = [];\n'''", toml);
+            Assert.Contains("FallbackField = \"\"\"\ncontains ''' triple single quotes\nand newline\"\"\"", toml);
+
+            var roundTripped = TomletMain.To<StringStyleModel>(toml);
+            Assert.Equal(model.BasicProp, roundTripped.BasicProp);
+            Assert.Equal(model.MultilineBasicProp, roundTripped.MultilineBasicProp);
+            Assert.Equal(model.LiteralProp, roundTripped.LiteralProp);
+            Assert.Equal(model.MultilineLiteralProp, roundTripped.MultilineLiteralProp);
+            Assert.Equal(model.FallbackField, roundTripped.FallbackField);
         }
     }
 }

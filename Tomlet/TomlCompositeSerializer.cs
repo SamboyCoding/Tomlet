@@ -52,11 +52,11 @@ internal static class TomlCompositeSerializer
 
             var fields = type.GetFields(memberFlags);
             var fieldAttribs = fields
-                .ToDictionary(f => f, f => new {inline = GenericExtensions.GetCustomAttribute<TomlInlineCommentAttribute>(f), preceding = GenericExtensions.GetCustomAttribute<TomlPrecedingCommentAttribute>(f), field = GenericExtensions.GetCustomAttribute<TomlFieldAttribute>(f), noInline = GenericExtensions.GetCustomAttribute<TomlDoNotInlineObjectAttribute>(f)});
+                .ToDictionary(f => f, f => new {inline = GenericExtensions.GetCustomAttribute<TomlInlineCommentAttribute>(f), preceding = GenericExtensions.GetCustomAttribute<TomlPrecedingCommentAttribute>(f), field = GenericExtensions.GetCustomAttribute<TomlFieldAttribute>(f), noInline = GenericExtensions.GetCustomAttribute<TomlDoNotInlineObjectAttribute>(f), stringKind = GenericExtensions.GetCustomAttribute<TomlSerializeStringAsAttribute>(f)});
             var props = type.GetProperties(memberFlags)
                 .ToArray();
             var propAttribs = props
-                .ToDictionary(p => p, p => new {inline = GenericExtensions.GetCustomAttribute<TomlInlineCommentAttribute>(p), preceding = GenericExtensions.GetCustomAttribute<TomlPrecedingCommentAttribute>(p), prop = GenericExtensions.GetCustomAttribute<TomlPropertyAttribute>(p), noInline = GenericExtensions.GetCustomAttribute<TomlDoNotInlineObjectAttribute>(p)});
+                .ToDictionary(p => p, p => new {inline = GenericExtensions.GetCustomAttribute<TomlInlineCommentAttribute>(p), preceding = GenericExtensions.GetCustomAttribute<TomlPrecedingCommentAttribute>(p), prop = GenericExtensions.GetCustomAttribute<TomlPropertyAttribute>(p), noInline = GenericExtensions.GetCustomAttribute<TomlDoNotInlineObjectAttribute>(p), stringKind = GenericExtensions.GetCustomAttribute<TomlSerializeStringAsAttribute>(p)});
 
             var isForcedNoInline = GenericExtensions.GetCustomAttribute<TomlDoNotInlineObjectAttribute>(type) != null;
 
@@ -111,6 +111,10 @@ internal static class TomlCompositeSerializer
                     {
                         array.MaxInlineEntriesCount = thisFieldAttribs.noInline != null ? 0 : options.MaxTableArrayEntriesCountToInline;
                     }
+                    else if (tomlValue is TomlString tomlString && thisFieldAttribs.stringKind != null)
+                    {
+                        tomlString.PreferredKind = thisFieldAttribs.stringKind.Kind;
+                    }
 
                     resultTable.PutValue(thisFieldAttribs.field?.GetMappedString() ?? field.Name, tomlValue);
                 }
@@ -147,6 +151,10 @@ internal static class TomlCompositeSerializer
                     else if (tomlValue is TomlArray array)
                     {
                         array.MaxInlineEntriesCount = thisPropAttribs.noInline != null ? 0 : options.MaxTableArrayEntriesCountToInline;
+                    }
+                    else if (tomlValue is TomlString tomlString && thisPropAttribs.stringKind != null)
+                    {
+                        tomlString.PreferredKind = thisPropAttribs.stringKind.Kind;
                     }
 
                     resultTable.PutValue(thisPropAttribs.prop?.GetMappedString() ?? prop.Name, tomlValue);
