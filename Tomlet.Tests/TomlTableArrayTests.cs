@@ -171,5 +171,31 @@ B = ""D""".ReplaceLineEndings(), str.Trim().ReplaceLineEndings());
             Assert.Equal("Glory Days", Assert.IsType<TomlTable>(songs[0]).GetString("name"));
             Assert.Equal("Born in the U.S.A.", Assert.IsType<TomlTable>(songs[1]).GetString("name"));
         }
+
+        [Fact]
+        public void MaxTableArrayEntriesCountToInlineControlsInlineSerialization()
+        {
+            var items = new[]
+            {
+                new { a = 1 },
+                new { a = 2 },
+                new { a = 3 },
+                new { a = 4 },
+                new { a = 5 },
+                new { a = 6 }
+            };
+            var container = new { items };
+
+            var defaultToml = TomletMain.TomlStringFrom(container)!;
+            Assert.Contains("[[items]]", defaultToml);
+
+            var alwaysInlineToml = TomletMain.TomlStringFrom(container, new TomlSerializerOptions { MaxTableArrayEntriesCountToInline = 10 })!;
+            Assert.DoesNotContain("[[items]]", alwaysInlineToml);
+            Assert.Contains("{ a = 6 }", alwaysInlineToml);
+
+            var small = new { items = new[] { new { a = 1 }, new { a = 2 } } };
+            var neverInlineToml = TomletMain.TomlStringFrom(small, new TomlSerializerOptions { MaxTableArrayEntriesCountToInline = 0 })!;
+            Assert.Contains("[[items]]", neverInlineToml);
+        }
     }
 }

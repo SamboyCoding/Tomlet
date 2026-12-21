@@ -152,13 +152,8 @@ public static class TomlSerializationMethods
             };
         }
 
-        //First check, lists and arrays get serialized as enumerables.
         if (t.IsArray || t is { Namespace: "System.Collections.Generic", Name: "List`1" })
-        {
-            var arrSerializer = GenericEnumerableSerializer();
-            Serializers[t] = arrSerializer;
-            return arrSerializer;
-        }
+            return GenericEnumerableSerializer(options);
 
         if (TryGetDictionaryKeyValueTypes(t, out var dictGenericArgs))
         {
@@ -170,13 +165,8 @@ public static class TomlSerializationMethods
             return NullableSerializerFor(t, options);
         }
             
-        //Now we've got dicts out of the way we can check if we're dealing with something that's IEnumerable and if so serialize as an array. We do this only *after* checking for dictionaries, because we don't want to serialize dictionaries as enumerables (i.e. table-arrays)
         if (typeof(IEnumerable).IsAssignableFrom(t))
-        {
-            var enumerableSerializer = GenericEnumerableSerializer();
-            Serializers[t] = enumerableSerializer;
-            return enumerableSerializer;
-        }
+            return GenericEnumerableSerializer(options);
 
         return TomlCompositeSerializer.For(t, options);
     }
@@ -240,16 +230,27 @@ public static class TomlSerializationMethods
         return TomlCompositeDeserializer.For(t, options);
     }
 
-    private static Serialize<object?> GenericEnumerableSerializer() =>
+#if MODERN_DOTNET
+    [UnconditionalSuppressMessage("AOT", "IL2072", Justification = "Array elements were constructed in consuming code, so their members are already preserved.")]
+#if NET7_0_OR_GREATER
+    [RequiresDynamicCode("The native code for underlying implementations of serialize helper methods may not be available for a given type.")]
+#endif
+#endif
+    private static Serialize<object?> GenericEnumerableSerializer(TomlSerializerOptions options) =>
         o =>
         {
             if (o is not IEnumerable arr)
                 throw new Exception("How did ArraySerializer end up getting a non-array?");
 
-            var ret = new TomlArray();
+            var ret = new TomlArray { MaxInlineEntriesCount = options.MaxTableArrayEntriesCountToInline };
             foreach (var entry in arr)
             {
-                ret.Add(entry);
+                if (entry == null)
+                    continue;
+
+                var tomlValue = entry is TomlValue tv ? tv : TomletMain.ValueFrom(entry.GetType(), entry, options);
+                if (tomlValue != null)
+                    ret.ArrayValues.Add(tomlValue);
             }
 
             return ret;
@@ -499,7 +500,7 @@ public static class TomlSerializationMethods
     {
         var valueSerializer = GetSerializer(typeof(TValue), options);
 
-        var ret = new TomlTable();
+        var ret = new TomlTable { MaxInlineEntriesCount = options.MaxTableEntriesCountToInline };
         foreach (var entry in dict)
         {
             var keyAsString = entry.Key.ToString();

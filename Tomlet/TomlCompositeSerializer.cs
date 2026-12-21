@@ -107,6 +107,10 @@ internal static class TomlCompositeSerializer
                         if (thisFieldAttribs.noInline != null)
                             table.ForceNoInline = true;
                     }
+                    else if (tomlValue is TomlArray array)
+                    {
+                        array.MaxInlineEntriesCount = thisFieldAttribs.noInline != null ? 0 : options.MaxTableArrayEntriesCountToInline;
+                    }
 
                     resultTable.PutValue(thisFieldAttribs.field?.GetMappedString() ?? field.Name, tomlValue);
                 }
@@ -139,6 +143,10 @@ internal static class TomlCompositeSerializer
                         table.MaxInlineEntriesCount = options.MaxTableEntriesCountToInline;
                         if (thisPropAttribs.noInline != null)
                             table.ForceNoInline = true;
+                    }
+                    else if (tomlValue is TomlArray array)
+                    {
+                        array.MaxInlineEntriesCount = thisPropAttribs.noInline != null ? 0 : options.MaxTableArrayEntriesCountToInline;
                     }
 
                     resultTable.PutValue(thisPropAttribs.prop?.GetMappedString() ?? prop.Name, tomlValue);

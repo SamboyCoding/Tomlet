@@ -11,6 +11,7 @@ public class TomlArray : TomlValue, IEnumerable<TomlValue>
 {
     public readonly List<TomlValue> ArrayValues = new();
     internal bool IsLockedToBeTableArray;
+    public int MaxInlineEntriesCount { get; set; } = 5;
     public override string StringValue => $"Toml Array ({ArrayValues.Count} values)";
 
 #if MODERN_DOTNET
@@ -27,7 +28,7 @@ public class TomlArray : TomlValue, IEnumerable<TomlValue>
     public bool IsTableArray => IsLockedToBeTableArray || ArrayValues.All(t => t is TomlTable);
 
     public bool CanBeSerializedInline => !IsTableArray || //Simple array
-                                         ArrayValues.All(o => o is TomlTable { ShouldBeSerializedInline: true }) && ArrayValues.Count <= 5; //Table array of inline tables, 5 or fewer of them.
+                                         ArrayValues.All(o => o is TomlTable { ShouldBeSerializedInline: true }) && ArrayValues.Count <= MaxInlineEntriesCount;
 
     /// <summary>
     /// Returns true if this is not a table-array, there are not any sub-arrays or tables, and none of the entries contain comments.

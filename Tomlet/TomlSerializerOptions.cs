@@ -29,5 +29,10 @@ public class TomlSerializerOptions
     /// </summary>
     public int MaxTableEntriesCountToInline { get; set; } = 3;
 
+    /// <summary>
+    /// The maximum amount of tables a table-array may have for it to be serialized as an inline array of inline tables. The default value is 5.
+    /// </summary>
+    public int MaxTableArrayEntriesCountToInline { get; set; } = 5;
+
     public TomlSpecVersion SpecVersion { get; set; } = TomlSpecVersion.Toml1_1;
 }
