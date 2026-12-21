@@ -134,4 +134,46 @@ public class DictionaryTests
         Assert.Equal("value1", modelOut.GenericDictionary["config.setting.name"]);
     }
 
+    private class ClassWithDictionaryInterfaces
+    {
+        public IDictionary<string, string> Dict { get; set; } = new Dictionary<string, string>();
+        public IReadOnlyDictionary<string, int> ReadOnlyDict { get; set; } = new Dictionary<string, int>();
+        public IDictionary<TestEnum, int> EnumDict { get; set; } = new Dictionary<TestEnum, int>();
+    }
+
+    [Fact]
+    public void DictionaryInterfacesSerializeAndDeserializeAsTables()
+    {
+        var input = new ClassWithDictionaryInterfaces
+        {
+            Dict = new Dictionary<string, string> { ["hello"] = "world" },
+            ReadOnlyDict = new Dictionary<string, int> { ["answer"] = 42 },
+            EnumDict = new Dictionary<TestEnum, int> { [TestEnum.Value2] = 2 }
+        };
+
+        var toml = TomletMain.TomlStringFrom(input)!;
+        Assert.DoesNotContain("[[Dict]]", toml);
+        Assert.Contains("hello = \"world\"", toml);
+        Assert.Contains("answer = 42", toml);
+        Assert.Contains("Value2 = 2", toml);
+
+        var output = TomletMain.To<ClassWithDictionaryInterfaces>(toml);
+        Assert.Equal("world", output.Dict["hello"]);
+        Assert.Equal(42, output.ReadOnlyDict["answer"]);
+        Assert.Equal(2, output.EnumDict[TestEnum.Value2]);
+    }
+
+    [Fact]
+    public void ConcreteNonDictionaryImplementationsSerializeAsTables()
+    {
+        var sorted = new SortedDictionary<string, int> { ["b"] = 2, ["a"] = 1 };
+        var toml = TomletMain.TomlStringFrom(sorted)!;
+        Assert.Contains("a = 1", toml);
+        Assert.Contains("b = 2", toml);
+
+        var roundTripped = TomletMain.To<IReadOnlyDictionary<string, int>>(toml);
+        Assert.Equal(1, roundTripped["a"]);
+        Assert.Equal(2, roundTripped["b"]);
+    }
+
 }

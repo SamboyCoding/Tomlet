@@ -160,18 +160,14 @@ public static class TomlSerializationMethods
             return arrSerializer;
         }
 
-        //Check for dicts and nullables
-        if (t.IsGenericType)
+        if (TryGetDictionaryKeyValueTypes(t, out var dictGenericArgs))
         {
-            if (t.GetGenericTypeDefinition() == typeof(Dictionary<,>))
-            {
-                return DictionarySerializerFor(t, options);
-            }
+            return DictionarySerializerFor(t, dictGenericArgs!, options);
+        }
 
-            if (t.GetGenericTypeDefinition() == typeof(Nullable<>))
-            {
-                return NullableSerializerFor(t, options);
-            }
+        if (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(Nullable<>))
+        {
+            return NullableSerializerFor(t, options);
         }
             
         //Now we've got dicts out of the way we can check if we're dealing with something that's IEnumerable and if so serialize as an array. We do this only *after* checking for dictionaries, because we don't want to serialize dictionaries as enumerables (i.e. table-arrays)
@@ -205,6 +201,19 @@ public static class TomlSerializationMethods
         if (t == typeof(object))
             return DeserializeDynamicObject;
 
+        if (IsDeserializableDictionaryType(t, out var dictGenericArgs))
+        {
+            if (dictGenericArgs![0] == typeof(string))
+            {
+                return (Deserialize<object>)_stringKeyedDictionaryMethod.MakeGenericMethod(dictGenericArgs[1]).Invoke(null, new object[]{options})!;
+            }
+
+            if (dictGenericArgs[0].IsIntegerType() || dictGenericArgs[0] == typeof(bool) || dictGenericArgs[0] == typeof(char))
+            {
+                return (Deserialize<object>)_primitiveKeyedDictionaryMethod.MakeGenericMethod(dictGenericArgs).Invoke(null, new object[]{options})!;
+            }
+        }
+
         //We allow deserializing to IEnumerable fields/props, by setting them an array. We DO NOT do anything for classes that implement IEnumerable, though, because that would mess with deserializing lists, dictionaries, etc.
         if (t.IsArray || t.IsInterface && typeof(IEnumerable).IsAssignableFrom(t)) 
         {
@@ -228,20 +237,6 @@ public static class TomlSerializationMethods
             return nullableDeserializer;
         }
 
-        if (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(Dictionary<,>) && t.GetGenericArguments() is { Length: 2 } genericArgs)
-        {
-            if (genericArgs[0] == typeof(string))
-            {
-                return (Deserialize<object>)_stringKeyedDictionaryMethod.MakeGenericMethod(genericArgs[1]).Invoke(null, new object[]{options})!;
-            }
-
-            if (genericArgs[0].IsIntegerType() || genericArgs[0] == typeof(bool) || genericArgs[0] == typeof(char))
-            {
-                // float primitives not supported due to decimal point causing issues
-                return (Deserialize<object>)_primitiveKeyedDictionaryMethod.MakeGenericMethod(genericArgs).Invoke(null, new object[]{options})!;
-            }
-        }
-
         return TomlCompositeDeserializer.For(t, options);
     }
 
@@ -260,19 +255,60 @@ public static class TomlSerializationMethods
             return ret;
         };
 
+    private static bool IsGenericDictionaryDefinition(Type genericDef) =>
+        genericDef == typeof(Dictionary<,>) || genericDef == typeof(IDictionary<,>)
+#if !NETFRAMEWORK
+        || genericDef == typeof(IReadOnlyDictionary<,>)
+#endif
+        ;
+
+    private static bool IsDeserializableDictionaryType(Type t, out Type[]? genericArgs)
+    {
+        if (t.IsGenericType && IsGenericDictionaryDefinition(t.GetGenericTypeDefinition()) && t.GetGenericArguments() is { Length: 2 } args)
+        {
+            genericArgs = args;
+            return true;
+        }
+
+        genericArgs = null;
+        return false;
+    }
+
+#if MODERN_DOTNET
+    [UnconditionalSuppressMessage("AOT", "IL2070", Justification = "Dictionary interface lookup is used for serialization of runtime dictionary instances already present in consuming code.")]
+#endif
+    private static bool TryGetDictionaryKeyValueTypes(Type t, out Type[]? genericArgs)
+    {
+        if (IsDeserializableDictionaryType(t, out genericArgs))
+            return true;
+
+        foreach (var iface in t.GetInterfaces())
+        {
+            if (iface.IsGenericType && IsGenericDictionaryDefinition(iface.GetGenericTypeDefinition()) && iface.GetGenericArguments() is { Length: 2 } args)
+            {
+                genericArgs = args;
+                return true;
+            }
+        }
+
+        genericArgs = null;
+        return false;
+    }
+
 #if MODERN_DOTNET
     [UnconditionalSuppressMessage("AOT", "IL2060", Justification = "The dictType's underlying generic arguments must have been used somewhere in the consuming code in order for this method to be called, so the dynamic code requirement is already satisfied.")]
 #if NET7_0_OR_GREATER
     [RequiresDynamicCode("The native code for underlying implementations of serialize helper methods may not be available for a given type.")]
 #endif // NET7_0_OR_GREATER
-    private static Serialize<object> DictionarySerializerFor([DynamicallyAccessedMembers(MainDeserializerAccessedMemberTypes)] Type dictType, TomlSerializerOptions options)
+    private static Serialize<object> DictionarySerializerFor([DynamicallyAccessedMembers(MainDeserializerAccessedMemberTypes)] Type dictType, Type[] genericArgs, TomlSerializerOptions options)
 #else
-        private static Serialize<object> DictionarySerializerFor(Type dictType, TomlSerializerOptions options)
+        private static Serialize<object> DictionarySerializerFor(Type dictType, Type[] genericArgs, TomlSerializerOptions options)
 #endif
     {
-        var serializer = _genericDictionarySerializerMethod.MakeGenericMethod(dictType.GetGenericArguments());
+        var serializer = _genericDictionarySerializerMethod.MakeGenericMethod(genericArgs);
+        var kvpEnumerableType = typeof(IEnumerable<>).MakeGenericType(typeof(KeyValuePair<,>).MakeGenericType(genericArgs));
 
-        var del = Delegate.CreateDelegate(typeof(ComplexSerialize<>).MakeGenericType(dictType), serializer);
+        var del = Delegate.CreateDelegate(typeof(ComplexSerialize<>).MakeGenericType(kvpEnumerableType), serializer);
         var ret = (Serialize<object>)(dict => (TomlValue?)del.DynamicInvoke(dict, options));
         Serializers[dictType] = ret;
 
@@ -456,9 +492,9 @@ public static class TomlSerializationMethods
 #if NET7_0_OR_GREATER
     [RequiresDynamicCode("The native code for underlying implementations of serialize helper methods may not be available for a given type.")]
 #endif // NET7_0_OR_GREATER
-    private static TomlValue GenericDictionarySerializer<TKey, [DynamicallyAccessedMembers(MainDeserializerAccessedMemberTypes)] TValue>(Dictionary<TKey, TValue> dict, TomlSerializerOptions options) where TKey : notnull
+    private static TomlValue GenericDictionarySerializer<TKey, [DynamicallyAccessedMembers(MainDeserializerAccessedMemberTypes)] TValue>(IEnumerable<KeyValuePair<TKey, TValue>> dict, TomlSerializerOptions options) where TKey : notnull
 #else
-        private static TomlValue GenericDictionarySerializer<TKey, TValue>(Dictionary<TKey, TValue> dict, TomlSerializerOptions options) where TKey : notnull
+        private static TomlValue GenericDictionarySerializer<TKey, TValue>(IEnumerable<KeyValuePair<TKey, TValue>> dict, TomlSerializerOptions options) where TKey : notnull
 #endif
     {
         var valueSerializer = GetSerializer(typeof(TValue), options);
