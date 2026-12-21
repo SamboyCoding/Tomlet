@@ -22,10 +22,10 @@ public class TomlDocument : TomlTable
         }
     }
 
-    private string SerializeDocument()
+    private string SerializeDocument(TomlSpecVersion specVersion)
     {
         var sb = new StringBuilder();
-        sb.Append(SerializeNonInlineTable(null, false));
+        sb.Append(SerializeNonInlineTable(null, false, specVersion));
 
         if (TrailingComment != null)
         {
@@ -37,7 +37,9 @@ public class TomlDocument : TomlTable
         return sb.ToString();
     }
 
-    public override string SerializedValue => SerializeDocument();
+    public override string SerializedValue => SerializeDocument(TomlSpecVersion.Toml1_1);
+
+    public override string SerializeValue(TomlSpecVersion specVersion) => SerializeDocument(specVersion);
 
     public override string StringValue => $"Toml root document ({Entries.Count} entries)";
 }

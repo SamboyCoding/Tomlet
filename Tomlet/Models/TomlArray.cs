@@ -39,9 +39,11 @@ public class TomlArray : TomlValue, IEnumerable<TomlValue>
 
     public int Count => ArrayValues.Count;
 
-    public override string SerializedValue => SerializeInline(!IsSimpleArray); //If non-simple, put newlines after commas.
+    public override string SerializedValue => SerializeInline(!IsSimpleArray);
 
-    public string SerializeInline(bool multiline)
+    public override string SerializeValue(TomlSpecVersion specVersion) => SerializeInline(!IsSimpleArray, specVersion);
+
+    public string SerializeInline(bool multiline, TomlSpecVersion specVersion = TomlSpecVersion.Toml1_1)
     {
         if (!CanBeSerializedInline)
             throw new Exception("Complex Toml Tables cannot be serialized into a TomlArray if the TomlArray is not a Table Array. " +
@@ -51,7 +53,7 @@ public class TomlArray : TomlValue, IEnumerable<TomlValue>
         var builder = new StringBuilder("[");
 
         var sep = multiline ? '\n' : ' ';
-            
+
         foreach (var value in this)
         {
             builder.Append(sep);
@@ -61,11 +63,11 @@ public class TomlArray : TomlValue, IEnumerable<TomlValue>
                 builder.Append(value.Comments.FormatPrecedingComment(1))
                     .Append('\n');
             }
-                
-            if(multiline)
+
+            if (multiline)
                 builder.Append('\t');
 
-            builder.Append(value.SerializedValue);
+            builder.Append(value.SerializeValue(specVersion));
 
             builder.Append(',');
 
@@ -83,7 +85,7 @@ public class TomlArray : TomlValue, IEnumerable<TomlValue>
         return builder.ToString();
     }
 
-    public string SerializeTableArray(string key)
+    public string SerializeTableArray(string key, TomlSpecVersion specVersion = TomlSpecVersion.Toml1_1)
     {
         if (!IsTableArray)
             throw new Exception("Cannot serialize normal arrays using this method. Use the normal TomlValue.SerializedValue property.");
@@ -102,28 +104,22 @@ public class TomlArray : TomlValue, IEnumerable<TomlValue>
             if (value.Comments.PrecedingComment != null)
             {
                 if (first && Comments.PrecedingComment != null)
-                    //if we have a preceding comment on the array itself, we add a blank line
-                    //prior to the preceding comment on the first table.
                     builder.Append('\n');
-                    
+
                 builder.Append(value.Comments.FormatPrecedingComment())
                     .Append('\n');
             }
 
             first = false;
 
-            //Write table-array header
             builder.Append("[[").Append(key).Append("]]");
 
             if (value.Comments.InlineComment != null)
-                //Append inline comment on the table itself to the table-array header. 
                 builder.Append(" # ").Append(value.Comments.InlineComment);
 
-            //Blank line before the table body itself
             builder.Append('\n');
 
-            //Write table body without header (as we just wrote that), then a blank line.
-            builder.Append(table.SerializeNonInlineTable(key, false))
+            builder.Append(table.SerializeNonInlineTable(key, false, specVersion))
                 .Append('\n');
         }
 

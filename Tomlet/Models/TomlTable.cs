@@ -30,44 +30,41 @@ public class TomlTable : TomlValue, IEnumerable<KeyValuePair<string, TomlValue>>
                                                                                && e.Value.Comments.ThereAreNoComments
                                                                                && (e.Value is TomlArray arr ? arr.IsSimpleArray : e.Value is not TomlTable));
 
-    public override string SerializedValue
+    public override string SerializedValue => SerializeValue(TomlSpecVersion.Toml1_1);
+
+    public override string SerializeValue(TomlSpecVersion specVersion)
     {
-        get
-        {
-            if (!ShouldBeSerializedInline)
-                throw new Exception("Cannot use SerializeValue to serialize non-inline tables. Use SerializeNonInlineTable(keyName).");
+        if (!ShouldBeSerializedInline)
+            throw new Exception("Cannot use SerializeValue to serialize non-inline tables. Use SerializeNonInlineTable(keyName).");
 
-            var builder = new StringBuilder("{ ");
+        var builder = new StringBuilder("{ ");
 
-            builder.Append(string.Join(", ", Entries.Select(o => EscapeKeyIfNeeded(o.Key) + " = " + o.Value.SerializedValue).ToArray()));
+        builder.Append(string.Join(", ", Entries.Select(o => EscapeKeyIfNeeded(o.Key, specVersion) + " = " + o.Value.SerializeValue(specVersion)).ToArray()));
 
-            builder.Append(" }");
+        builder.Append(" }");
 
-            return builder.ToString();
-        }
+        return builder.ToString();
     }
 
-    public string SerializeNonInlineTable(string? keyName, bool includeHeader = true)
+    public string SerializeNonInlineTable(string? keyName, bool includeHeader = true, TomlSpecVersion specVersion = TomlSpecVersion.Toml1_1)
     {
         var builder = new StringBuilder();
         if (includeHeader)
         {
             builder.Append('[').Append(keyName).Append("]");
 
-            //For non-inline tables, the inline comment goes on the header line.
             if (Comments.InlineComment != null)
                 builder.Append(" # ").Append(Comments.InlineComment);
 
             builder.Append('\n');
         }
 
-        //Three passes: Simple key-value pairs including inline arrays and tables, sub-tables, then sub-table-arrays.
         foreach (var (subKey, value) in Entries)
         {
             if (value is TomlTable { ShouldBeSerializedInline: false } or TomlArray { CanBeSerializedInline: false })
                 continue;
 
-            WriteValueToStringBuilder(keyName, subKey, value, builder);
+            WriteValueToStringBuilder(keyName, subKey, value, builder, specVersion);
         }
 
         foreach (var (subKey, value) in Entries)
@@ -75,7 +72,7 @@ public class TomlTable : TomlValue, IEnumerable<KeyValuePair<string, TomlValue>>
             if (value is not TomlTable { ShouldBeSerializedInline: false })
                 continue;
 
-            WriteValueToStringBuilder(keyName, subKey, value, builder);
+            WriteValueToStringBuilder(keyName, subKey, value, builder, specVersion);
         }
 
         foreach (var (subKey, value) in Entries)
@@ -83,21 +80,20 @@ public class TomlTable : TomlValue, IEnumerable<KeyValuePair<string, TomlValue>>
             if (value is not TomlArray { CanBeSerializedInline: false })
                 continue;
 
-            WriteValueToStringBuilder(keyName, subKey, value, builder);
+            WriteValueToStringBuilder(keyName, subKey, value, builder, specVersion);
         }
 
         return builder.ToString();
     }
 
-    private void WriteValueToStringBuilder(string? keyName, string subKey, TomlValue value, StringBuilder builder)
+    private void WriteValueToStringBuilder(string? keyName, string subKey, TomlValue value, StringBuilder builder, TomlSpecVersion specVersion)
     {
-        subKey = EscapeKeyIfNeeded(subKey);
+        subKey = EscapeKeyIfNeeded(subKey, specVersion);
 
         var fullSubKey = keyName == null ? subKey : $"{keyName}.{subKey}";
 
         var hadBlankLine = builder.Length < 2 || builder[builder.Length - 2] == '\n';
 
-        //Handle any preceding comment - this will ALWAYS go before any sort of value
         if (value.Comments.PrecedingComment != null)
             builder.Append(value.Comments.FormatPrecedingComment())
                 .Append('\n');
@@ -108,46 +104,40 @@ public class TomlTable : TomlValue, IEnumerable<KeyValuePair<string, TomlValue>>
                 if (!hadBlankLine)
                     builder.Append('\n');
 
-                builder.Append(subArray.SerializeTableArray(fullSubKey)); //No need to append newline as SerializeTableArray always ensure it ends with 2
-                return; //Return because we don't do newline or handle inline comment here.
+                builder.Append(subArray.SerializeTableArray(fullSubKey, specVersion));
+                return;
             case TomlArray subArray:
-                builder.Append(subKey).Append(" = ").Append(subArray.SerializedValue);
+                builder.Append(subKey).Append(" = ").Append(subArray.SerializeValue(specVersion));
                 break;
             case TomlTable { ShouldBeSerializedInline: true } subTable:
-                builder.Append(subKey).Append(" = ").Append(subTable.SerializedValue);
+                builder.Append(subKey).Append(" = ").Append(subTable.SerializeValue(specVersion));
                 break;
             case TomlTable subTable:
-                builder.Append(subTable.SerializeNonInlineTable(fullSubKey)).Append('\n');
-                return; //Return because we don't handle inline comment here.
+                builder.Append(subTable.SerializeNonInlineTable(fullSubKey, true, specVersion)).Append('\n');
+                return;
             default:
-                builder.Append(subKey).Append(" = ").Append(value.SerializedValue);
+                builder.Append(subKey).Append(" = ").Append(value.SerializeValue(specVersion));
                 break;
         }
 
-        //If we're here we did something resembling an inline value, even if that value is actually a multi-line array.
-
-        //First off, handle the inline comment.
         if (value.Comments.InlineComment != null)
             builder.Append(" # ").Append(value.Comments.InlineComment);
 
-        //Then append a newline
         builder.Append('\n');
     }
 
-    private static string EscapeKeyIfNeeded(string key)
+    private static string EscapeKeyIfNeeded(string key, TomlSpecVersion specVersion = TomlSpecVersion.Toml1_1)
     {
         if (key.StartsWith("\"") && key.EndsWith("\"") && key.Count(c => c == '"') == 2)
-            //Already double quoted
             return key;
 
         if (key.StartsWith("'") && key.EndsWith("'") && key.Count(c => c == '\'') == 2)
-            //Already single quoted
             return key;
 
         if (IsValidKey(key))
             return key;
-                    
-        key = TomlUtils.EscapeStringValue(key);
+
+        key = TomlUtils.EscapeStringValue(key, specVersion);
         return TomlUtils.AddCorrectQuotes(key);
     }
 

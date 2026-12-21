@@ -7,27 +7,23 @@ namespace Tomlet;
 
 internal static class TomlDateTimeUtils
 {
-    private static readonly Regex DateTimeRegex = new(
+    private static readonly Regex DateTimeRegex10 = new(
         @"^(?:(\d{4})-(0[1-9]|1[012])-(0[1-9]|[12]\d|3[01]))?([ Tt])?(?:([01]\d|2[0-3]):([0-5]\d):([0-5]\d|60)(\.\d+)?((?:[Zz])|(?:[+-](?:[01]\d|2[0-3]):[0-5]\d))?)?$",
         RegexOptions.Compiled
     );
 
-    internal static TomlValue? ParseDateString(string input, int lineNumber)
+    private static readonly Regex DateTimeRegex11 = new(
+        @"^(?:(\d{4})-(0[1-9]|1[012])-(0[1-9]|[12]\d|3[01]))?([ Tt])?(?:([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d|60)(\.\d+)?)?((?:[Zz])|(?:[+-](?:[01]\d|2[0-3]):[0-5]\d))?)?$",
+        RegexOptions.Compiled
+    );
+
+    internal static TomlValue? ParseDateString(string input, int lineNumber, TomlSpecVersion specVersion = TomlSpecVersion.Toml1_1)
     {
         if (string.IsNullOrEmpty(input))
             return null;
 
-        //All groups can be empty.
-        //Group 1 - Year
-        //Group 2 - Month
-        //Group 3 - Day
-        //Group 4 - Date/Time separator. If empty string and both date and time present, syntax error.
-        //Group 5 - Hour
-        //Group 6 - Minute
-        //Group 7 - Second
-        //Group 8 - Milliseconds
-        //Group 9 - Time zone - if not present, this is a local (date)time. If present without a date or without a time, syntax error.
-        var match = DateTimeRegex.Match(input);
+        var regex = specVersion >= TomlSpecVersion.Toml1_1 ? DateTimeRegex11 : DateTimeRegex10;
+        var match = regex.Match(input);
         if (!match.Success)
             return null;
 

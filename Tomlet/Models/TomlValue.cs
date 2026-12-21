@@ -17,6 +17,8 @@ public abstract class TomlValue
         get;
     }
 
+    public virtual string SerializeValue(TomlSpecVersion specVersion) => SerializedValue;
+
     public override string ToString()
     {
         return StringValue;

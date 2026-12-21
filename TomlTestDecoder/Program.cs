@@ -12,12 +12,26 @@ class Program
 {
     static int Main(string[] args)
     {
+        var specVersion = TomlSpecVersion.Toml1_1;
+        for (var i = 0; i < args.Length; i++)
+        {
+            if (args[i] == "--toml-version" && i + 1 < args.Length)
+            {
+                specVersion = args[++i] switch
+                {
+                    "1.0" => TomlSpecVersion.Toml1_0,
+                    "1.1" => TomlSpecVersion.Toml1_1,
+                    var unknown => throw new ArgumentException($"Unsupported TOML version: {unknown}")
+                };
+            }
+        }
+
         TomlDocument doc;
         try
         {
             using var reader = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: false);
             var tomlString = reader.ReadToEnd();
-            doc = new TomlParser().Parse(tomlString);
+            doc = new TomlParser(new TomlParserOptions { SpecVersion = specVersion }).Parse(tomlString);
         }
         catch (Exception e) when (e is TomlException or DecoderFallbackException)
         {

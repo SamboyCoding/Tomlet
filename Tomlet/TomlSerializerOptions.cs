@@ -28,4 +28,6 @@ public class TomlSerializerOptions
     /// The maximum amount of entries a table may have for the table to be serialized as an inline table when <see cref="TomlTable.ForceNoInline"/> is false. The default value is 3.
     /// </summary>
     public int MaxTableEntriesCountToInline { get; set; } = 3;
+
+    public TomlSpecVersion SpecVersion { get; set; } = TomlSpecVersion.Toml1_1;
 }

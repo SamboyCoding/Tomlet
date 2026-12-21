@@ -3,14 +3,14 @@
 
 [![NuGet](https://img.shields.io/nuget/v/Samboy063.Tomlet)](https://www.nuget.org/packages/Samboy063.Tomlet/)
 ![GitHub Workflow Status](https://img.shields.io/github/actions/workflow/status/SamboyCoding/Tomlet/dotnet.yml)
-![Toml Version](https://img.shields.io/badge/TOML%20Version-1.0.0-blue)
+![Toml Version](https://img.shields.io/badge/TOML%20Version-1.1.0-blue)
 [![Coverage Status](https://coveralls.io/repos/github/SamboyCoding/Tomlet/badge.svg?branch=master)](https://coveralls.io/github/SamboyCoding/Tomlet?branch=master)
 
 ### I have a [discord server](https://discord.gg/CfPSP5GMMv) for support
 
 Tomlet is a zero-dependency library for the [TOML](https://toml.io/) configuration file format.
 
-The entire [TOML 1.0.0 specification](https://toml.io/en/v1.0.0) is implemented.
+Both the [TOML 1.1.0](https://toml.io/en/v1.1.0) and [TOML 1.0.0](https://toml.io/en/v1.0.0) specifications are implemented.
 
 Tomlet does not preserve layout, ordering, or whitespace around entries in a document. When serialized, documents are ordered in such a way as to maximise human readability
 and predictability. This means:
@@ -108,6 +108,32 @@ TomlParser parser = new TomlParser();
 TomlDocument document = parser.Parse(myTomlString);
 ```
 
+### Selecting TOML Version
+
+By default (since v7.0.0), Tomlet parses and serializes using **TOML 1.1.0** (`TomlSpecVersion.Toml1_1`), which adds:
+- `\e` (`U+001B`) and `\xHH` (`U+0000`–`U+00FF`) escape sequences in basic strings
+- Newlines, comments, and trailing commas in inline tables
+- Optional seconds (`HH:mm`) in local time and date-time values
+
+You can switch to strict **TOML 1.0.0** mode (`TomlSpecVersion.Toml1_0`) for parsing and/or serialization:
+
+```c#
+// Parsing with strict TOML 1.0 rules
+TomlParserOptions parserOptions = new TomlParserOptions { SpecVersion = TomlSpecVersion.Toml1_0 };
+TomlDocument doc = new TomlParser(parserOptions).Parse(tomlString);
+TomlDocument fileDoc = TomlParser.ParseFile(@"C:\MyFile.toml", parserOptions);
+
+// Serializing a TomlDocument / TomlValue with a specific spec version
+string toml10String = doc.SerializeValue(TomlSpecVersion.Toml1_0);
+
+// Reflective serialization & deserialization via TomletMain
+TomlSerializerOptions serializerOptions = new TomlSerializerOptions { SpecVersion = TomlSpecVersion.Toml1_0 };
+MyClass obj = TomletMain.To<MyClass>(tomlString, serializerOptions);
+string serialized = TomletMain.TomlStringFrom(obj, serializerOptions);
+```
+
+In `Toml1_1` mode, control characters in strings serialize using `\e` and `\xHH`; in `Toml1_0` mode they serialize using `\u00XX`.
+
 ### Creating your own mappers.
 
 By default, serialization and deserialization are reflection-based. Both fields and properties are supported, and properties can be remapped (i.e. told not to
@@ -193,7 +219,7 @@ The full list of exceptions follows, in alphabetical order:
 | `InvalidTomlDateTimeException`                     |                                                                     A generic date/time error is present in the file. The string which Tomlet tried to parse as a date is provided in the message.                                                                     |                                                                                          Fix the string to be a valid RFC 3339 date/time. |
 | `InvalidTomlEscapeException`                       |                                                                         A string escape such as `\n` was found in a double-quoted string, but is reserved according to the TOML specification.                                                                         |                                         Remove the escape sequence, escape the backslash, or use \uXXXX to specify the unicode character. |
 | `InvalidTomlInlineTableException`                  |                                                    A key-value pair was found in an inline table which either doesn't have a key, or is missing an equals sign (=). The exception cause will have more information                                                     |                                                                                                 Fix the syntax error in the inline table. |
-| `InvalidTomlKeyException`                          |                                                                Never thrown by the parser. Only thrown during calls to `TomlTable.GetXXXX` when the key provided contains both single and double quotes                                                                |                                                                                         Pass a valid TOML key into the `GetXXXX` function |
+| `InvalidTomlKeyException`                          |                                                                Thrown when a bare key contains invalid characters, or during calls to `TomlTable.GetXXXX` when the key provided contains both single and double quotes                                                                |                                                                                         Quote keys containing non-ASCII or special characters, or pass a valid TOML key into `GetXXXX` |
 | `InvalidTomlNumberException`                       |                                                                  A number (float or integer) literal was found in the TOML document, but isn't valid. The exception message contains the line number.                                                                  |                                                             Quote the value in the file and interpret it as a string, or remove the value |
 | `NewLineInTomlInlineTableException`                |                                                                 A new-line character (`\n`) was found between the key-value pairs of an inline table. The exception message provides the line number.                                                                  |                                                                                                             Remove the new-line character |
 | `NoTomlKeyException`                               |                                                            A key-value pair was found in the TOML document which doesn't have a key before the equals sign. The exception message provides the line number.                                                            |                                                                              If you really want an empty-string as a key, quote it (`""`) |

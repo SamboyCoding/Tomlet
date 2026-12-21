@@ -35,7 +35,8 @@ public static class TomletMain
         public static object To(Type what, string tomlString, TomlSerializerOptions? options = null)
 #endif
     {
-        var parser = new TomlParser();
+        var parserOptions = new TomlParserOptions { SpecVersion = (options ?? TomlSerializerOptions.Default).SpecVersion };
+        var parser = new TomlParser(parserOptions);
         var tomlDocument = parser.Parse(tomlString);
 
         return To(what, tomlDocument, options);
@@ -148,17 +149,17 @@ public static class TomletMain
 #if NET7_0_OR_GREATER
     [RequiresDynamicCode("The native code for underlying implementations of serialize helper methods may not be available for a given type.")]
 #endif // NET7_0_OR_GREATER
-    public static string? TomlStringFrom<[DynamicallyAccessedMembers(TomlSerializationMethods.MainDeserializerAccessedMemberTypes)] T>(T? t, TomlSerializerOptions? options = null) => DocumentFrom(t, options)?.SerializedValue;
+    public static string? TomlStringFrom<[DynamicallyAccessedMembers(TomlSerializationMethods.MainDeserializerAccessedMemberTypes)] T>(T? t, TomlSerializerOptions? options = null) => DocumentFrom(t, options)?.SerializeValue((options ?? TomlSerializerOptions.Default).SpecVersion);
     
     [return: NotNullIfNotNull("t")]
 #if NET7_0_OR_GREATER
     [RequiresDynamicCode("The native code for underlying implementations of serialize helper methods may not be available for a given type.")]
 #endif // NET7_0_OR_GREATER
-    public static string? TomlStringFrom([DynamicallyAccessedMembers(TomlSerializationMethods.MainDeserializerAccessedMemberTypes)] Type type, object? t, TomlSerializerOptions? options = null) => DocumentFrom(type, t, options)?.SerializedValue;
+    public static string? TomlStringFrom([DynamicallyAccessedMembers(TomlSerializationMethods.MainDeserializerAccessedMemberTypes)] Type type, object? t, TomlSerializerOptions? options = null) => DocumentFrom(type, t, options)?.SerializeValue((options ?? TomlSerializerOptions.Default).SpecVersion);
 
 #else
-        public static string? TomlStringFrom<T>(T? t, TomlSerializerOptions? options = null) => DocumentFrom(t, options)?.SerializedValue;
+        public static string? TomlStringFrom<T>(T? t, TomlSerializerOptions? options = null) => DocumentFrom(t, options)?.SerializeValue((options ?? TomlSerializerOptions.Default).SpecVersion);
 
-        public static string? TomlStringFrom(Type type, object? t, TomlSerializerOptions? options = null) => DocumentFrom(type, t, options)?.SerializedValue;
+        public static string? TomlStringFrom(Type type, object? t, TomlSerializerOptions? options = null) => DocumentFrom(type, t, options)?.SerializeValue((options ?? TomlSerializerOptions.Default).SpecVersion);
 #endif
 }

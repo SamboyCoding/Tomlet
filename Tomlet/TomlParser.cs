@@ -16,16 +16,22 @@ public class TomlParser
     private static readonly char[] TrueChars = {'t', 'r', 'u', 'e'};
     private static readonly char[] FalseChars = {'f', 'a', 'l', 's', 'e'};
 
+    private readonly TomlParserOptions _options;
     private int _lineNumber = 1;
 
     private TomlTable? _currentTable;
 
+    public TomlParser(TomlParserOptions? options = null)
+    {
+        _options = options ?? TomlParserOptions.Default;
+    }
+
     // ReSharper disable once UnusedMember.Global
     [ExcludeFromCodeCoverage]
-    public static TomlDocument ParseFile(string filePath)
+    public static TomlDocument ParseFile(string filePath, TomlParserOptions? options = null)
     {
         var fileContent = File.ReadAllText(filePath);
-        TomlParser parser = new();
+        var parser = new TomlParser(options);
         return parser.Parse(fileContent);
     }
 
@@ -317,11 +323,11 @@ public class TomlParser
                     .Trim(' ', '\t');
 
                 if (stringValue.Contains(':') || stringValue.Contains('T') || stringValue.Contains('t') || stringValue.Contains(' ') || stringValue.Contains('Z') || stringValue.Contains('z'))
-                    value = TomlDateTimeUtils.ParseDateString(stringValue, _lineNumber) ?? throw new InvalidTomlDateTimeException(_lineNumber, stringValue);
+                    value = TomlDateTimeUtils.ParseDateString(stringValue, _lineNumber, _options.SpecVersion) ?? throw new InvalidTomlDateTimeException(_lineNumber, stringValue);
                 else if (stringValue.Contains('.') || ((stringValue.Contains('e') || stringValue.Contains('E')) && !stringValue.StartsWith("0x")) || stringValue.Contains('n') || stringValue.Contains('i'))
-                    value = TomlDouble.Parse(stringValue) ?? TomlDateTimeUtils.ParseDateString(stringValue, _lineNumber) ?? throw new InvalidTomlNumberException(_lineNumber, stringValue);
+                    value = TomlDouble.Parse(stringValue) ?? TomlDateTimeUtils.ParseDateString(stringValue, _lineNumber, _options.SpecVersion) ?? throw new InvalidTomlNumberException(_lineNumber, stringValue);
                 else
-                    value = TomlLong.Parse(stringValue) ?? TomlDateTimeUtils.ParseDateString(stringValue, _lineNumber) ?? throw new InvalidTomlNumberException(_lineNumber, stringValue);
+                    value = TomlLong.Parse(stringValue) ?? TomlDateTimeUtils.ParseDateString(stringValue, _lineNumber, _options.SpecVersion) ?? throw new InvalidTomlNumberException(_lineNumber, stringValue);
 
                 break;
             case 't':
@@ -358,12 +364,10 @@ public class TomlParser
 
     private TomlValue ReadSingleLineBasicString(TomletStringReader reader, bool consumeClosingQuote = true)
     {
-        //No simple read here, we have to accomodate escaped double quotes.
         var content = new StringBuilder();
 
         var escapeMode = false;
-        var fourDigitUnicodeMode = false;
-        var eightDigitUnicodeMode = false;
+        var unicodeDigitsRemaining = 0;
 
         var unicodeStringBuilder = new StringBuilder();
         while (reader.TryPeek(out var nextChar))
@@ -372,39 +376,36 @@ public class TomlParser
             if (nextChar == '"' && !escapeMode)
                 break;
 
-            reader.Read(); //Consume the next char
+            reader.Read();
 
             if (nextChar == '\\' && !escapeMode)
             {
                 escapeMode = true;
-                continue; //Don't append
+                continue;
             }
 
             if (escapeMode)
             {
                 escapeMode = false;
-                var toAppend = HandleEscapedChar(nextChar, out fourDigitUnicodeMode, out eightDigitUnicodeMode);
+                var toAppend = HandleEscapedChar(nextChar, out unicodeDigitsRemaining);
 
                 if (toAppend.HasValue)
                     content.Append(toAppend.Value);
                 continue;
             }
 
-            if (fourDigitUnicodeMode || eightDigitUnicodeMode)
+            if (unicodeDigitsRemaining > 0)
             {
                 if (!((char) nextChar).IsHexDigit())
-                    throw new InvalidTomlEscapeException(_lineNumber, $"\\{(fourDigitUnicodeMode ? 'u' : 'U')}{unicodeStringBuilder}{(char) nextChar}");
+                    throw new InvalidTomlEscapeException(_lineNumber, $"\\{UnicodeEscapePrefix(unicodeDigitsRemaining)}{unicodeStringBuilder}{(char) nextChar}");
 
                 unicodeStringBuilder.Append((char) nextChar);
 
-                if (fourDigitUnicodeMode && unicodeStringBuilder.Length == 4 || eightDigitUnicodeMode && unicodeStringBuilder.Length == 8)
+                if (unicodeStringBuilder.Length == unicodeDigitsRemaining)
                 {
-                    var unicodeString = unicodeStringBuilder.ToString();
+                    content.Append(DecipherUnicodeEscapeSequence(unicodeStringBuilder.ToString(), unicodeDigitsRemaining));
 
-                    content.Append(DecipherUnicodeEscapeSequence(unicodeString, fourDigitUnicodeMode));
-
-                    fourDigitUnicodeMode = false;
-                    eightDigitUnicodeMode = false;
+                    unicodeDigitsRemaining = 0;
                     unicodeStringBuilder = new StringBuilder();
                 }
 
@@ -417,8 +418,8 @@ public class TomlParser
             content.Append((char) nextChar);
         }
 
-        if (escapeMode || fourDigitUnicodeMode || eightDigitUnicodeMode)
-            throw new InvalidTomlEscapeException(_lineNumber, $"\\{(fourDigitUnicodeMode ? 'u' : eightDigitUnicodeMode ? 'U' : ' ')}{unicodeStringBuilder}");
+        if (escapeMode || unicodeDigitsRemaining > 0)
+            throw new InvalidTomlEscapeException(_lineNumber, $"\\{(unicodeDigitsRemaining > 0 ? UnicodeEscapePrefix(unicodeDigitsRemaining) : ' ')}{unicodeStringBuilder}");
 
         if (consumeClosingQuote)
         {
@@ -429,22 +430,28 @@ public class TomlParser
         return new TomlString(content.ToString());
     }
 
-    private string DecipherUnicodeEscapeSequence(string unicodeString, bool fourDigitMode)
+    private static char UnicodeEscapePrefix(int digits) => digits switch
+    {
+        2 => 'x',
+        4 => 'u',
+        _ => 'U'
+    };
+
+    private string DecipherUnicodeEscapeSequence(string unicodeString, int expectedDigits)
     {
         if (unicodeString.Any(c => !c.IsHexDigit()))
-            throw new InvalidTomlEscapeException(_lineNumber, $"\\{(fourDigitMode ? 'u' : 'U')}{unicodeString}");
+            throw new InvalidTomlEscapeException(_lineNumber, $"\\{UnicodeEscapePrefix(expectedDigits)}{unicodeString}");
 
         var codePoint = int.Parse(unicodeString, NumberStyles.HexNumber);
         if (codePoint is >= 0xD800 and <= 0xDFFF || codePoint > 0x10FFFF)
-            throw new InvalidTomlEscapeException(_lineNumber, $"\\{(fourDigitMode ? 'u' : 'U')}{unicodeString}");
+            throw new InvalidTomlEscapeException(_lineNumber, $"\\{UnicodeEscapePrefix(expectedDigits)}{unicodeString}");
 
         return char.ConvertFromUtf32(codePoint);
     }
 
-    private char? HandleEscapedChar(int escapedChar, out bool fourDigitUnicodeMode, out bool eightDigitUnicodeMode, bool allowNewline = false)
+    private char? HandleEscapedChar(int escapedChar, out int unicodeDigitsRemaining, bool allowNewline = false)
     {
-        eightDigitUnicodeMode = false;
-        fourDigitUnicodeMode = false;
+        unicodeDigitsRemaining = 0;
 
         char toAppend;
         switch (escapedChar)
@@ -464,17 +471,23 @@ public class TomlParser
             case 'r':
                 toAppend = '\r';
                 break;
+            case 'e' when _options.SpecVersion >= TomlSpecVersion.Toml1_1:
+                toAppend = '\u001b';
+                break;
             case '"':
                 toAppend = '"';
                 break;
             case '\\':
                 toAppend = '\\';
                 break;
+            case 'x' when _options.SpecVersion >= TomlSpecVersion.Toml1_1:
+                unicodeDigitsRemaining = 2;
+                return null;
             case 'u':
-                fourDigitUnicodeMode = true;
+                unicodeDigitsRemaining = 4;
                 return null;
             case 'U':
-                eightDigitUnicodeMode = true;
+                unicodeDigitsRemaining = 8;
                 return null;
             default:
                 if (allowNewline && escapedChar.IsNewline())
@@ -585,8 +598,7 @@ public class TomlParser
         var closed = false;
 
         var escapeMode = false;
-        var fourDigitUnicodeMode = false;
-        var eightDigitUnicodeMode = false;
+        var unicodeDigitsRemaining = 0;
 
         var unicodeStringBuilder = new StringBuilder();
 
@@ -638,7 +650,7 @@ public class TomlParser
                     }
                 }
 
-                var toAppend = HandleEscapedChar(nextChar, out fourDigitUnicodeMode, out eightDigitUnicodeMode, true);
+                var toAppend = HandleEscapedChar(nextChar, out unicodeDigitsRemaining, true);
 
                 if (toAppend.HasValue)
                     content.Append(toAppend.Value);
@@ -654,21 +666,18 @@ public class TomlParser
                 continue;
             }
 
-            if (fourDigitUnicodeMode || eightDigitUnicodeMode)
+            if (unicodeDigitsRemaining > 0)
             {
                 if (!((char) nextChar).IsHexDigit())
-                    throw new InvalidTomlEscapeException(_lineNumber, $"\\{(fourDigitUnicodeMode ? 'u' : 'U')}{unicodeStringBuilder}{(char) nextChar}");
+                    throw new InvalidTomlEscapeException(_lineNumber, $"\\{UnicodeEscapePrefix(unicodeDigitsRemaining)}{unicodeStringBuilder}{(char) nextChar}");
 
                 unicodeStringBuilder.Append((char) nextChar);
 
-                if (fourDigitUnicodeMode && unicodeStringBuilder.Length == 4 || eightDigitUnicodeMode && unicodeStringBuilder.Length == 8)
+                if (unicodeStringBuilder.Length == unicodeDigitsRemaining)
                 {
-                    var unicodeString = unicodeStringBuilder.ToString();
+                    content.Append(DecipherUnicodeEscapeSequence(unicodeStringBuilder.ToString(), unicodeDigitsRemaining));
 
-                    content.Append(DecipherUnicodeEscapeSequence(unicodeString, fourDigitUnicodeMode));
-
-                    fourDigitUnicodeMode = false;
-                    eightDigitUnicodeMode = false;
+                    unicodeDigitsRemaining = 0;
                     unicodeStringBuilder = new StringBuilder();
                 }
 
@@ -780,7 +789,12 @@ public class TomlParser
         if (!reader.ExpectAndConsume('{'))
             throw new ArgumentException("Internal Tomlet Bug: ReadInlineTable called and first char is not a {");
 
-        reader.SkipWhitespace();
+        var allowMultilineAndTrailingComma = _options.SpecVersion >= TomlSpecVersion.Toml1_1;
+
+        if (allowMultilineAndTrailingComma)
+            _lineNumber += reader.SkipAnyCommentNewlineWhitespaceEtc(_lineNumber);
+        else
+            reader.SkipWhitespace();
 
         if (!reader.TryPeek(out var firstChar))
             throw new TomlEndOfFileException(_lineNumber);
@@ -791,7 +805,10 @@ public class TomlParser
         {
             while (reader.TryPeek(out _))
             {
-                reader.SkipWhitespace();
+                if (allowMultilineAndTrailingComma)
+                    _lineNumber += reader.SkipAnyCommentNewlineWhitespaceEtc(_lineNumber);
+                else
+                    reader.SkipWhitespace();
 
                 if (!reader.TryPeek(out var nextChar))
                     throw new TomlEndOfFileException(_lineNumber);
@@ -800,7 +817,12 @@ public class TomlParser
                     throw new NewLineInTomlInlineTableException(_lineNumber);
 
                 if (nextChar.IsEndOfInlineObjectChar())
+                {
+                    if (allowMultilineAndTrailingComma)
+                        break;
+
                     throw new TomlInlineTableSeparatorException(_lineNumber, (char) nextChar);
+                }
 
                 try
                 {
@@ -812,7 +834,10 @@ public class TomlParser
                     throw new InvalidTomlInlineTableException(_lineNumber, ex);
                 }
 
-                reader.SkipWhitespace();
+                if (allowMultilineAndTrailingComma)
+                    _lineNumber += reader.SkipAnyCommentNewlineWhitespaceEtc(_lineNumber);
+                else
+                    reader.SkipWhitespace();
 
                 if (!reader.TryPeek(out var postValueChar))
                     throw new TomlEndOfFileException(_lineNumber);

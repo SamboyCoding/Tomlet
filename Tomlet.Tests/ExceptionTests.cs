@@ -9,6 +9,7 @@ namespace Tomlet.Tests;
 public class ExceptionTests
 {
     private TomlDocument GetDocument(string resource) => new TomlParser().Parse(resource);
+    private TomlDocument GetDocument10(string resource) => new TomlParser(new TomlParserOptions { SpecVersion = TomlSpecVersion.Toml1_0 }).Parse(resource);
     
     private static void AssertThrows<T>(Action what) where T: Exception
     {
@@ -119,7 +120,7 @@ public class ExceptionTests
     
     [Fact]
     public void InlineTablesWithNewlinesThrowAnException() => 
-        AssertThrows<NewLineInTomlInlineTableException>(() => GetDocument(DeliberatelyIncorrectTestResources.TomlInlineTableWithNewlineExample));
+        AssertThrows<NewLineInTomlInlineTableException>(() => GetDocument10(DeliberatelyIncorrectTestResources.TomlInlineTableWithNewlineExample));
     
     [Fact]
     public void DoubleDottedKeysThrowAnException() => 
@@ -268,7 +269,7 @@ public class ExceptionTests
 
     [Fact]
     public void TrailingCommaInToml10InlineTableThrows() =>
-        AssertThrows<TomlInlineTableSeparatorException>(() => GetDocument("a = { b = 1, }"));
+        AssertThrows<TomlInlineTableSeparatorException>(() => GetDocument10("a = { b = 1, }"));
 
     [Fact]
     public void DoubleCommaInInlineTableThrows() =>
@@ -307,7 +308,7 @@ public class ExceptionTests
     [InlineData("a = 1:32:00")]
     [InlineData("a = 1997-09-09T09:09:09+09")]
     public void InvalidToml10DateTimesThrow(string input) =>
-        AssertThrows<InvalidTomlDateTimeException>(() => GetDocument(input));
+        AssertThrows<InvalidTomlDateTimeException>(() => GetDocument10(input));
 
     [Fact]
     public void ThreeDigitYearThrows() =>
