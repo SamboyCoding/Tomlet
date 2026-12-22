@@ -63,6 +63,32 @@ namespace Tomlet.Tests
         }
 
         [Fact]
+        public void LocalDatesSerializeAsDates()
+        {
+            var document = GetDocument(TestResources.LocalDateTestInput);
+
+            Assert.Equal("1979-05-27", document.GetValue("ld1").SerializedValue);
+
+            var reparsed = GetDocument(document.SerializedValue);
+            Assert.Equal(new DateTime(1979, 5, 27), Assert.IsType<TomlLocalDate>(reparsed.GetValue("ld1")).Value);
+        }
+
+        [Fact]
+        public void MidnightDateTimePropertyRoundTripsAsLocalDate()
+        {
+            var toml = TomletMain.TomlStringFrom(new DateHolder { Date = new DateTime(2024, 1, 2) });
+
+            Assert.Equal("Date = 2024-01-02", toml.Trim());
+            Assert.IsType<TomlLocalDate>(GetDocument(toml).GetValue("Date"));
+            Assert.Equal(new DateTime(2024, 1, 2), TomletMain.To<DateHolder>(toml).Date);
+        }
+
+        private class DateHolder
+        {
+            public DateTime Date { get; set; }
+        }
+
+        [Fact]
         public void LocalTimesWork()
         {
             var document = GetDocument(TestResources.LocalTimeTestInput);
