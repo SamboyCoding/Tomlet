@@ -1,5 +1,5 @@
 ﻿using System;
-using System.Xml;
+using System.Globalization;
 
 namespace Tomlet.Models;
 
@@ -14,7 +14,7 @@ public class TomlLocalDate : TomlValue, ITomlValueWithDateTime
         
     public DateTime Value => _value;
         
-    public override string StringValue => XmlConvert.ToString(Value, XmlDateTimeSerializationMode.Unspecified); //XmlConvert specifies RFC 3339
+    public override string StringValue => Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture); //RFC 3339 full-date
 
     public static TomlLocalDate? Parse(string input)
     {
