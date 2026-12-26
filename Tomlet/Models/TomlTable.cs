@@ -268,7 +268,7 @@ public class TomlTable : TomlValue, IEnumerable<KeyValuePair<string, TomlValue>>
             //Non-dotted key
             return Entries.ContainsKey(DeQuoteKey(key));
 
-        if (!Entries.TryGetValue(ourKeyName, out var existingKey))
+        if (!Entries.TryGetValue(DeQuoteKey(ourKeyName), out var existingKey))
             return false;
 
         if (existingKey is TomlTable table)
@@ -317,7 +317,7 @@ public class TomlTable : TomlValue, IEnumerable<KeyValuePair<string, TomlValue>>
             //Non-dotted key
             return Entries[DeQuoteKey(key)];
 
-        if (!Entries.TryGetValue(ourKeyName, out var existingKey))
+        if (!Entries.TryGetValue(DeQuoteKey(ourKeyName), out var existingKey))
             throw new TomlNoSuchValueException(key); //Should already be handled by ContainsKey test
 
         if (existingKey is TomlTable table)

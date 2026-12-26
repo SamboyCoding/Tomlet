@@ -73,5 +73,20 @@ namespace Tomlet.Tests
             Assert.Equal(1, document.GetSubTable("inline").GetSubTable("a").GetInteger("b"));
             Assert.Equal(2, document.GetSubTable("inline").GetSubTable("c").GetInteger("d"));
         }
+
+        [Theory]
+        [InlineData("\"example.com\".port", 1)]
+        [InlineData("'example.com'.port", 1)]
+        [InlineData("site.\"b.c\".port", 2)]
+        [InlineData("\"site\" . 'b.c' . \"port\"", 2)]
+        public void DottedKeysWithQuotedSegmentsCanBeLookedUp(string key, long expected)
+        {
+            var document = GetDocument("\"example.com\".port = 1\nsite.\"b.c\".port = 2");
+
+            Assert.True(document.ContainsKey(key));
+            Assert.Equal(expected, Assert.IsType<TomlLong>(document.GetValue(key)).Value);
+            Assert.True(document.TryGetValue(key, out var value));
+            Assert.Equal(expected, Assert.IsType<TomlLong>(value).Value);
+        }
     }
 }
